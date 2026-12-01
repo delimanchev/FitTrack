@@ -80,6 +80,13 @@ def wait_until(predicate, seconds=60):
     return False
 
 
+def all_up(token):
+    """Every service answers through the gateway (services restart in any order)."""
+    paths = ("/api/users/me", "/api/exercises?limit=1", "/api/workouts", "/api/meals",
+             "/api/progress", "/api/goals")
+    return all(call("GET", path, token=token)[0] == 200 for path in paths)
+
+
 def register(name):
     email = f"{name.lower()}-{uuid.uuid4().hex[:8]}@fittrack.test"
     body = expect(f"register {name}", call("POST", "/api/auth/register",
@@ -191,13 +198,11 @@ def main():
     compose("stop", "user")
     expect("meal with User down", call("POST", "/api/meals", {"name": "Večerja", "meal_date": today, "items": []}, ana), 503)
     compose("start", "user")
-    wait_until(lambda: call("GET", "/api/users/me", token=ana)[0] == 200)
-    wait_until(lambda: call("GET", "/api/progress/latest", token=ana)[0] == 200)
+    wait_until(lambda: all_up(ana))
 
     print("Data survives a restart")
     compose("restart")
-    check("services back after restart", wait_until(lambda: call("GET", "/api/workouts", token=ana)[0] == 200, 90))
-    wait_until(lambda: call("GET", "/api/progress/latest", token=ana)[0] == 200)
+    check("services back after restart", wait_until(lambda: all_up(ana), 120))
     expect("login after restart", call("POST", "/api/auth/login", {"email": email, "password": "geslo-1234"}), 200)
     check("workout kept", call("GET", f"/api/workouts/{wid}", token=ana)[1].get("completedAt") is not None)
     check("weight kept", call("GET", "/api/progress/latest", token=ana)[1].get("weightKg") == 70)
