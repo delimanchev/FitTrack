@@ -5,7 +5,8 @@ const statusMessages = {
   503: 'Odvisna storitev trenutno ni dosegljiva.',
 };
 
-export function createApi(getToken) {
+// onUnauthorized runs when a request that carried a token gets 401 (expired token or deleted account).
+export function createApi(getToken, onUnauthorized) {
   return async function request(path, { method = 'GET', body, signal } = {}) {
     const headers = { Accept: 'application/json' };
     const token = getToken();
@@ -23,6 +24,7 @@ export function createApi(getToken) {
       throw new Error('Povezava z API Gatewayem ni uspela.');
     }
 
+    if (response.status === 401 && token && onUnauthorized) onUnauthorized();
     if (response.status === 204) return null;
     const data = await response.json().catch(() => null);
     if (!response.ok) {

@@ -1,6 +1,4 @@
 import { createRoot } from 'react-dom/client';
-import { createApi } from './api.js';
-import { WellnessApp } from './WellnessApp.jsx';
+import { App } from './App.jsx';
 
-const api = createApi(() => sessionStorage.getItem('fittrack.accessToken'));
-createRoot(document.getElementById('root')).render(<WellnessApp api={api} />);
+createRoot(document.getElementById('root')).render(<App />);

@@ -179,3 +179,15 @@ progress { flex: 1; min-width: 0; height: .85rem; accent-color: var(--accent); }
   .totals > div:nth-child(odd) { border-left: 0; }
   .totals > div:nth-child(n + 3) { border-top: 1px solid var(--border); }
 }
+
+/* Login, profile and workouts */
+.auth { max-width: 28rem; display: grid; gap: 1.2rem; }
+.auth h1 { font-size: 1.6rem; }
+.stack { display: grid; gap: .75rem; margin-bottom: 1rem; }
+.details { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(11rem, 100%), 1fr)); gap: .75rem; }
+.details dt { color: var(--muted); font-size: .875rem; }
+.details dd { font-weight: 600; overflow-wrap: anywhere; }
+.checkbox { display: flex; align-items: center; gap: .5rem; }
+.checkbox input { width: auto; }
+.compact { width: auto; }
+.full { flex-basis: 100%; }
