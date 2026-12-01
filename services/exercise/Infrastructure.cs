@@ -45,6 +45,8 @@ public static class Database
             Password = credentials.Length > 1 ? Uri.UnescapeDataString(credentials[1]) : null,
             MaxPoolSize = 10,
             Timeout = 5,
+            // Postgres in Compose has no Kerberos, so skip the GSS negotiation.
+            GssEncryptionMode = GssEncryptionMode.Disable,
         };
         return NpgsqlDataSource.Create(builder.ConnectionString);
     }
