@@ -197,6 +197,11 @@ class UserServiceTest(unittest.TestCase):
         self.assertTrue(path.startswith("/meals/summary?date="))
         self.assertEqual(headers.get("X-User-Id"), user_id)
 
+        status, body = call("GET", self.base + "/api/users/me/overview?date=2026-12-02", token=token)
+        self.assertEqual((status, body["date"]), (200, "2026-12-02"))
+        self.assertTrue(FakeNutrition.calls[-1][0].endswith("date=2026-12-02"))
+        self.assertEqual(call("GET", self.base + "/api/users/me/overview?date=nope", token=token)[0], 400)
+
         FakeNutrition.available = False
         try:
             self.assertEqual(call("GET", self.base + "/api/users/me/overview", token=token)[0], 503)

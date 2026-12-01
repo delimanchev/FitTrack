@@ -25,7 +25,7 @@ HS256 s ključem najmanj 32 bajtov. Žeton vsebuje `sub` (ID uporabnika kot niz)
 ### Klici med storitvami
 
 - Nutrition in Progress kličeta `GET /users/{userId}` z glavo `X-Service-Token`. User sprejme ločeni poverilnici za vsako storitev in vrne `200 {"id": ...}` ali `404`. Napačna poverilnica vrne `403`.
-- `GET /api/users/me/overview` pokliče Nutrition na `/meals/summary?date=YYYY-MM-DD` z glavama `X-Service-Token` in `X-User-Id` ter vrne `mealsToday` iz `meal_count`. Datum je današnji po UTC. Klic ima časovno omejitev 2 s. Če Nutrition ni dosegljiv, User vrne `503`.
+- `GET /api/users/me/overview` pokliče Nutrition na `/meals/summary?date=YYYY-MM-DD` z glavama `X-Service-Token` in `X-User-Id` ter vrne `mealsToday` iz `meal_count`. Odjemalec lahko pošlje svoj lokalni datum v `?date=YYYY-MM-DD`, ker Nutrition shranjuje obroke po koledarskem datumu uporabnika. Brez parametra se uporabi današnji datum po UTC. Klic ima časovno omejitev 2 s. Če Nutrition ni dosegljiv, User vrne `503`.
 
 ## Zagon
 
