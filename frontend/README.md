@@ -1,6 +1,6 @@
 # FitTrack frontend
 
-React zasloni za dnevnik obrokov, zgodovino tehtanja in osebne cilje.
+React + Vite frontend za FitTrack: prijava in registracija, profil z nastavitvami, katalog vaj, sestava in zaključek treningov, dnevnik obrokov, zgodovina tehtanja in osebni cilji.
 
 ## Lokalni zagon
 
@@ -14,10 +14,10 @@ npm run dev
 
 Vite preusmeri zahteve `/api/*` na naslov gatewaya. `npm run build` ustvari `dist`. Pri objavi mora isti spletni naslov usmerjati tudi `/api/*` na gateway.
 
-## Priklop na skupni frontend
+## Prijava in skupni API odjemalec
 
-`Nutrition`, `Progress` in `Goals` iz `src/` dobijo skupni API odjemalec prek lastnosti `api`. `createApi` nastavi glavo Bearer in vrne JSON. Obstoječi vstopni `main.jsx` prebere žeton iz `sessionStorage` pod ključem `fittrack.accessToken`. Pri povezavi s skupno prijavo se isti odjemalec poveže z njenim virom žetona.
+`App.jsx` prikaže prijavo, dokler uporabnik nima žetona. Registracija in prijava vrneta `accessToken`, ki ga aplikacija shrani v `sessionStorage` pod ključem `fittrack.accessToken`. Vsi zasloni (`Workouts`, `Exercises`, `Profile`, `Nutrition`, `Progress`, `Goals`) dobijo isti odjemalec prek lastnosti `api`. `createApi` doda glavo `Authorization: Bearer …`. Če zahteva z žetonom vrne `401` (potekel žeton ali izbrisan račun), aplikacija uporabnika odjavi.
 
-Pri lokalnem preizkusu lahko brskalnik pod tem ključem dobi veljaven testni žeton iz User Service in stran ponovno naloži.
+Po vnosu tehtanja ponovno odpremo **Cilji**, kjer zaslon prebere svež status. **Osveži napredek** ponovno pridobi tudi tedensko število zaključenih treningov. Ocena porabe energije v katalogu vaj potrebuje vsaj eno tehtanje.
 
-Po vnosu tehtanja ponovno odpremo **Cilji**, kjer zaslon prebere svež status. **Osveži napredek** ponovno pridobi tudi tedensko število zaključenih treningov.
+V Compose se frontend zgradi v Docker sliki in ga streže nginx na `http://localhost:5173`. nginx pošilja `/api/*` na gateway.
