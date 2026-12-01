@@ -36,33 +36,24 @@ flowchart LR
 | Progress | Telesno težo, obsege in zgodovino meritev | Anastasija | NestJS | `progress_db` | [#6](https://github.com/delimanchev/FitTrack/issues/6) |
 | Goals | Osebne cilje, nastavitve opomnikov in izračun napredka | Anastasija | FastAPI | `goals_db` | [#8](https://github.com/delimanchev/FitTrack/issues/8) |
 
-## Lokalni razvoj
+## Lokalni zagon
 
-Trenutno je v repozitoriju pripravljena osnova [User Service](services/user). Postavitev celotnega sistema je v razvoju. Spodnji ukaz zažene obstoječi User Service z lokalnim .NET 10 SDK.
-
-```powershell
-git clone https://github.com/delimanchev/FitTrack.git
-cd FitTrack
-dotnet run --project services/user/FitTrack.UserService.csproj --launch-profile http
-```
-
-Obstoječi razvojni profil uporablja `http://localhost:5297`. Vzorčno zahtevo najdeš v datoteki [FitTrack.UserService.http](services/user/FitTrack.UserService.http). Swagger UI je na `http://localhost:5297/swagger`.
-
-Za razvoj zunaj Dockerja zaledje uporablja še Python za FastAPI in Node.js z npm za NestJS. Node.js potrebuje tudi frontend. Za skupni lokalni zagon potrebujemo Docker Compose.
-
-### Predvideni zagon celotnega sistema
-
-Ko sta [`compose.yaml`](compose.yaml) in `.env.example` pripravljena, kopiramo `.env.example` v `.env` in nastavimo lokalne povezave do baz, vrata in poverilnice. Lokalne vrednosti ostanejo v `.env`.
+Potrebujemo Docker Desktop ali Docker Engine z vtičnikom Compose. Iz korena repozitorija zaženemo celoten sistem z enim ukazom:
 
 ```powershell
-Copy-Item .env.example .env
-docker compose config --quiet
-docker compose up --build -d
-docker compose ps
-docker compose down
+docker compose --env-file .env.example up --build -d
 ```
 
-Predvideni lokalni vstopni točki sta frontend (`http://localhost:5173`) in API Gateway (`http://localhost:8080`). Posamezna mikrostoritev objavi svoj `/openapi.json` na internem naslovu v omrežju Compose.
+Ukaz zgradi in zažene šest mikrostoritev, šest ločenih baz PostgreSQL, API Gateway in frontend. Vsaka storitev ob zagonu izvede svoje migracije. Podatki ostanejo v imenovanih volumnih tudi po `docker compose down`. Brisanje podatkov: `docker compose down -v`.
+
+| Naslov | Kaj je tam |
+| --- | --- |
+| `http://localhost:5173` | Frontend (React + Vite, nginx) |
+| `http://localhost:8080` | API Gateway (YARP), javne poti `/api/*` |
+
+Baze in vrata posameznih storitev niso objavljena na gostitelju. Vrednosti v `.env.example` so lokalne nadomestne vrednosti. Za lastne vrednosti datoteko kopiramo v `.env` in zaženemo `docker compose up --build -d`. Lokalni administrator za urejanje kataloga vaj je določen z `ADMIN_EMAIL` in `ADMIN_PASSWORD`.
+
+Celoten sistem preverimo z `python tests/e2e_compose.py`. Skripta prek gatewaya preizkusi REST operacije vseh storitev, vseh osem klicev med storitvami, skrite interne poti, dostop do tujih podatkov, izpade odvisnosti in ohranitev podatkov po ponovnem zagonu. Navodila za zagon in teste posamezne storitve so v njenem README.
 
 ## REST API
 
