@@ -96,11 +96,12 @@ public static class Endpoints
         })
         .Produces(204);
 
-        // Calls Nutrition for the number of meals logged today (UTC).
-        me.MapGet("/overview", async (HttpContext http, UserStore store, IHttpClientFactory clients, ServiceTokens serviceTokens) =>
+        // Calls Nutrition for the number of meals on one day. The client sends its local
+        // date (meals are stored by local calendar date); without it the UTC date is used.
+        me.MapGet("/overview", async (HttpContext http, UserStore store, IHttpClientFactory clients, ServiceTokens serviceTokens, DateOnly? date) =>
         {
             if (await CurrentUser(http, store) is not { } user) return AccountGone();
-            var today = DateOnly.FromDateTime(DateTime.UtcNow);
+            var today = date ?? DateOnly.FromDateTime(DateTime.UtcNow);
 
             using var request = new HttpRequestMessage(HttpMethod.Get, $"/meals/summary?date={today:yyyy-MM-dd}");
             request.Headers.Add("X-Service-Token", serviceTokens.UserToNutrition);
