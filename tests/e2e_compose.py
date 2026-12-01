@@ -164,7 +164,7 @@ def main():
     print("Nutrition (Nutrition -> User, User -> Nutrition)")
     meal = expect("Nutrition -> User (POST meal)", call("POST", "/api/meals", {"name": "Kosilo", "meal_date": today,
                   "items": [{"name": "Riž", "quantity": 2, "calories": 130, "protein": 3, "carbs": 28, "fat": 1}]}, ana), 201)
-    overview = expect("User -> Nutrition (overview)", call("GET", "/api/users/me/overview", token=ana), 200)
+    overview = expect("User -> Nutrition (overview)", call("GET", f"/api/users/me/overview?date={today}", token=ana), 200)
     check("overview counts today's meal", overview and overview.get("mealsToday") == 1, overview)
     expect("other user's meal", call("GET", f"/api/meals/{meal['id']}", token=bor), 403)
 
