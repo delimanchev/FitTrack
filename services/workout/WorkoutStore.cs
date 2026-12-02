@@ -57,13 +57,17 @@ public class WorkoutStore(NpgsqlDataSource db)
             new { id, name, plannedFor, notes });
     }
 
-    // Only completes a workout that is still open, so two parallel requests cannot both succeed.
-    public async Task<bool> CompleteAsync(int id, decimal? weightKg)
+    // A competing completion must leave the entire workout unchanged.
+    public async Task<bool> CompleteAsync(int id, decimal? weightKg, string? name, DateOnly? plannedFor, string? notes)
     {
         await using var connection = await db.OpenConnectionAsync();
-        return await connection.ExecuteAsync(
-            "UPDATE workouts SET completed_at = now(), weight_kg = @weightKg WHERE id = @id AND completed_at IS NULL",
-            new { id, weightKg }) == 1;
+        return await connection.ExecuteAsync("""
+            UPDATE workouts
+            SET completed_at = now(), weight_kg = @weightKg,
+                name = coalesce(@name, name), planned_for = coalesce(@plannedFor, planned_for),
+                notes = coalesce(@notes, notes)
+            WHERE id = @id AND completed_at IS NULL
+            """, new { id, weightKg, name, plannedFor, notes }) == 1;
     }
 
     // Items are removed in the same statement through ON DELETE CASCADE.

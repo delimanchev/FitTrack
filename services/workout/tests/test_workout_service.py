@@ -17,8 +17,9 @@ import unittest
 import urllib.error
 import urllib.request
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 PROJECT = Path(__file__).resolve().parent.parent
@@ -51,6 +52,8 @@ class Fake(BaseHTTPRequestHandler):
     exercise_up = True
     progress_mode = "weight"  # weight | none | down
     progress_calls = []
+    progress_entered = None
+    progress_release = None
 
     def reply(self, status, body):
         data = json.dumps(body).encode()
@@ -74,6 +77,10 @@ class Fake(BaseHTTPRequestHandler):
             Fake.progress_calls.append(self.headers.get("X-User-Id"))
             if token != TOKENS["progress"]:
                 return self.reply(403, {})
+            if Fake.progress_entered is not None and not Fake.progress_entered.is_set():
+                Fake.progress_entered.set()
+                if not Fake.progress_release.wait(timeout=1.5):
+                    return self.reply(500, {})
             if Fake.progress_mode == "weight":
                 return self.reply(200, {"id": "7", "weightKg": 81.5, "measuredAt": "2026-11-30"})
             if Fake.progress_mode == "none":
@@ -111,7 +118,7 @@ class WorkoutServiceTest(unittest.TestCase):
         if not database:
             raise unittest.SkipTest("WORKOUT_TEST_DATABASE_URL is not set")
 
-        cls.fake = HTTPServer(("127.0.0.1", free_port()), Fake)
+        cls.fake = ThreadingHTTPServer(("127.0.0.1", free_port()), Fake)
         threading.Thread(target=cls.fake.serve_forever, daemon=True).start()
         fake_url = f"http://127.0.0.1:{cls.fake.server_port}"
 
@@ -149,6 +156,7 @@ class WorkoutServiceTest(unittest.TestCase):
 
     def setUp(self):
         Fake.exercise_up, Fake.progress_mode = True, "weight"
+        Fake.progress_entered = Fake.progress_release = None
         self.sub = str(uuid.uuid4())
         self.token = make_token(self.sub)
 
@@ -217,6 +225,25 @@ class WorkoutServiceTest(unittest.TestCase):
         self.assertEqual(Fake.progress_calls[-1], self.sub)
         self.assertEqual(call("PATCH", url, {"completed": True}, self.token)[0], 409)
         self.assertEqual(call("PATCH", url, {"completed": False}, self.token)[0], 400)
+
+    def test_conflicting_completion_does_not_save_other_fields(self):
+        workout = self.new_workout()
+        url = f"{self.base}/api/workouts/{workout['id']}"
+        Fake.progress_entered = threading.Event()
+        Fake.progress_release = threading.Event()
+
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            pending = executor.submit(call, "PATCH", url, {"completed": True, "name": "Losing update"}, self.token)
+            try:
+                self.assertTrue(Fake.progress_entered.wait(timeout=2))
+                status, winner = call("PATCH", url, {"completed": True, "name": "Winning update"}, self.token)
+                self.assertEqual((status, winner["name"]), (200, "Winning update"))
+            finally:
+                Fake.progress_release.set()
+            self.assertEqual(pending.result()[0], 409)
+
+        status, stored = call("GET", url, token=self.token)
+        self.assertEqual((status, stored["name"]), (200, "Winning update"))
 
     def test_complete_without_weight(self):
         Fake.progress_mode = "none"
