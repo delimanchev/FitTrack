@@ -12,18 +12,29 @@ Načrt za Nalogo 1 je za vse zaledne storitve predvidel ASP.NET Core. Za Nalogo 
 
 [Matrika REST API](../README.md#rest-api) določa dve operaciji vsake zahtevane metode na storitev. Klici User → Nutrition, Exercise → Progress in Workout → Progress dopolnjujejo pet klicev iz Naloge 1. Vsaka storitev tako sama kliče vsaj eno storitev drugega člana.
 
-## Pogoji za zaključek storitve
+## Preverjanje pred oddajo
 
-- [ ] Delujejo vsaj 2 GET, 2 POST, 2 PUT in 2 DELETE po matriki. Preizkušena sta tudi napačen vhod in nedovoljen dostop.
-- [ ] Storitev uporablja svojo bazo PostgreSQL, migracije in omejeno število povezav. Filtriranje in strani pri večjih seznamih se izvedeta v bazi.
-- [ ] Storitev ima lasten Dockerfile in `.dockerignore`. Slika uporablja primerno majhno osnovo ali večstopenjsko gradnjo in vsebuje izvajalne odvisnosti.
-- [ ] Delujeta lasten `/openapi.json` in najmanj en neposreden klic storitve drugega člana. Preizkušeni so uspeh, dovoljenja in odziv na izpad.
-- [ ] Zagon iz svežega klona in predvideni primer sta potrjena s Compose. Pred premikom v **Done** drugi član pregleda PR, koda pa je združena.
+V svežem klonu iz korena projekta zaženeva spodnje ukaze. Nato odpreva [FitTrack](http://localhost:5173).
 
-## Testiranje, demonstracija in oddaja
+```powershell
+git clone https://github.com/delimanchev/FitTrack.git
+cd FitTrack
+docker compose --env-file .env.example up --build -d
+docker compose --env-file .env.example ps
+python tests/e2e_compose.py
+```
 
-Z lokalnim Compose preizkusiva najmanj 48 zahtevanih operacij in vseh osem internih povezav. Pokrijeva tudi zavrnitev dostopa do tujih podatkov, potekel JWT, neznano vajo, neveljavno težo, ponovljen zaključek treninga in izpad odvisnosti. Šest dokumentov OpenAPI primerjava z dejanskim delovanjem in preveriva ohranitev podatkov po ponovnem zagonu.
+Pri `ps` preveriva šest mikrostoritev in šest ločenih vsebnikov PostgreSQL. Gateway in frontend sta dodatna vsebnika. Vsaka mikrostoritev ima svoj Dockerfile, migracije in [dokument OpenAPI](../README.md#openapi).
 
-Demonstracija zajema registracijo, izbiro vaje, sestavo in zaključek treninga, vnos obroka in tehtanja ter oba tipa ciljev. Prikaževa, kako Goals pridobi podatke iz Progress in Workout ter kako storitve uporabljajo svoje baze.
+Integracijski preizkus pokrije najmanj dve operaciji GET, POST, PUT in DELETE pri vsaki storitvi. Uspešne zahteve primerja z metodami, potmi in statusi v šestih dokumentih OpenAPI. Preveri tudi vseh osem internih klicev, nedovoljen dostop do tujih podatkov, nedovoljen interni klic, izpad odvisnosti in ohranitev podatkov po ponovnem zagonu. Potekle žetone preverjajo testi posameznih storitev.
 
-Rok za oddajo je dva tedna po predstavitvi. Točen datum in način oddaje preveriva v eŠtudiju.
+## Demonstracija
+
+1. **Andrej** ustvari nov račun in pokaže profil. V katalogu poišče počep, ustvari trening in vanj doda izbrano vajo. Workout vajo preveri pri Exercise.
+2. **Anastasija** v zavihku **Napredek** vnese današnjo težo 85 kg. **Andrej** zaključi trening. Workout ob zaključku prebere zadnjo težo iz Progress.
+3. **Anastasija** v **Prehrani** doda današnji obrok in postavko z energijsko vrednostjo. V **Profilu** pokažeta en današnji obrok, ki ga User pridobi iz Nutrition.
+4. **Anastasija** v **Ciljih** ustvari cilj 4 treningov na teden in cilj teže 80 kg z začetno težo 90 kg. Pri svežem računu sta rezultata 1 od 4 oziroma 25 % in 50 %. Goals podatke pridobi iz Workout in Progress.
+
+## Oddaja
+
+Rok je dva tedna po predstavitvi. Točen datum in način oddaje preveriva pri Nalogi 2 v eŠtudiju. Pred oddajo Andrej ponovi integracijski preizkus, skupaj pa ponoviva demonstracijo.
