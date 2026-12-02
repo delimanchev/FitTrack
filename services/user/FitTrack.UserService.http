@@ -1,6 +1,32 @@
-@FitTrack.UserService_HostAddress = http://localhost:5297
+@base = http://localhost:8080
+@token = paste-access-token-here
 
-GET {{FitTrack.UserService_HostAddress}}/weatherforecast/
-Accept: application/json
+POST {{base}}/api/auth/register
+Content-Type: application/json
+
+{ "email": "ana@primer.si", "password": "geslo1234", "displayName": "Ana" }
 
 ###
+
+POST {{base}}/api/auth/login
+Content-Type: application/json
+
+{ "email": "ana@primer.si", "password": "geslo1234" }
+
+###
+
+GET {{base}}/api/users/me
+Authorization: Bearer {{token}}
+
+###
+
+PUT {{base}}/api/users/me/preferences
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "units": "metric", "language": "sl", "reminderEmails": true }
+
+###
+
+GET {{base}}/api/users/me/overview
+Authorization: Bearer {{token}}
