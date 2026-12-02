@@ -1,0 +1,177 @@
+name: fittrack
+
+# Six microservices, each with its own PostgreSQL database, behind a YARP gateway.
+# Only the frontend and the gateway are published on the host. Databases and
+# service ports stay inside the Compose network.
+#
+#   docker compose --env-file .env.example up --build -d
+#
+# For your own values: copy .env.example to .env and run `docker compose up --build -d`.
+
+x-database: &database
+  image: postgres:16-alpine
+  restart: unless-stopped
+  healthcheck:
+    test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+    interval: 5s
+    timeout: 3s
+    retries: 10
+
+x-jwt: &jwt
+  JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+  JWT_ISSUER: ${JWT_ISSUER:-fittrack}
+  JWT_AUDIENCE: ${JWT_AUDIENCE:-fittrack-api}
+
+services:
+  # --- Databases ---------------------------------------------------------
+  user-db:
+    <<: *database
+    environment:
+      POSTGRES_DB: user_db
+      POSTGRES_USER: ${USER_DB_USER:-user_service}
+      POSTGRES_PASSWORD: ${USER_DB_PASSWORD:?set USER_DB_PASSWORD in .env}
+    volumes: [user-data:/var/lib/postgresql/data]
+
+  exercise-db:
+    <<: *database
+    environment:
+      POSTGRES_DB: exercise_db
+      POSTGRES_USER: ${EXERCISE_DB_USER:-exercise_service}
+      POSTGRES_PASSWORD: ${EXERCISE_DB_PASSWORD:?set EXERCISE_DB_PASSWORD in .env}
+    volumes: [exercise-data:/var/lib/postgresql/data]
+
+  workout-db:
+    <<: *database
+    environment:
+      POSTGRES_DB: workout_db
+      POSTGRES_USER: ${WORKOUT_DB_USER:-workout_service}
+      POSTGRES_PASSWORD: ${WORKOUT_DB_PASSWORD:?set WORKOUT_DB_PASSWORD in .env}
+    volumes: [workout-data:/var/lib/postgresql/data]
+
+  nutrition-db:
+    <<: *database
+    environment:
+      POSTGRES_DB: nutrition_db
+      POSTGRES_USER: ${NUTRITION_DB_USER:-nutrition_service}
+      POSTGRES_PASSWORD: ${NUTRITION_DB_PASSWORD:?set NUTRITION_DB_PASSWORD in .env}
+    volumes: [nutrition-data:/var/lib/postgresql/data]
+
+  progress-db:
+    <<: *database
+    environment:
+      POSTGRES_DB: progress_db
+      POSTGRES_USER: ${PROGRESS_DB_USER:-progress_service}
+      POSTGRES_PASSWORD: ${PROGRESS_DB_PASSWORD:?set PROGRESS_DB_PASSWORD in .env}
+    volumes: [progress-data:/var/lib/postgresql/data]
+
+  goals-db:
+    <<: *database
+    environment:
+      POSTGRES_DB: goals_db
+      POSTGRES_USER: ${GOALS_DB_USER:-goals_service}
+      POSTGRES_PASSWORD: ${GOALS_DB_PASSWORD:?set GOALS_DB_PASSWORD in .env}
+    volumes: [goals-data:/var/lib/postgresql/data]
+
+  # --- Microservices (each runs its own migrations on start) --------------
+  user:
+    build: ./services/user
+    restart: unless-stopped
+    depends_on:
+      user-db: { condition: service_healthy }
+    environment:
+      <<: *jwt
+      DATABASE_URL: postgresql://${USER_DB_USER:-user_service}:${USER_DB_PASSWORD}@user-db:5432/user_db
+      NUTRITION_SERVICE_URL: http://nutrition:8000
+      USER_TO_NUTRITION_TOKEN: ${USER_TO_NUTRITION_TOKEN:?}
+      NUTRITION_TO_USER_TOKEN: ${NUTRITION_TO_USER_TOKEN:?}
+      PROGRESS_TO_USER_TOKEN: ${PROGRESS_TO_USER_TOKEN:?}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+
+  exercise:
+    build: ./services/exercise
+    restart: unless-stopped
+    depends_on:
+      exercise-db: { condition: service_healthy }
+    environment:
+      <<: *jwt
+      DATABASE_URL: postgresql://${EXERCISE_DB_USER:-exercise_service}:${EXERCISE_DB_PASSWORD}@exercise-db:5432/exercise_db
+      PROGRESS_SERVICE_URL: http://progress:8000
+      EXERCISE_TO_PROGRESS_TOKEN: ${EXERCISE_TO_PROGRESS_TOKEN:?}
+      WORKOUT_TO_EXERCISE_TOKEN: ${WORKOUT_TO_EXERCISE_TOKEN:?}
+
+  workout:
+    build: ./services/workout
+    restart: unless-stopped
+    depends_on:
+      workout-db: { condition: service_healthy }
+    environment:
+      <<: *jwt
+      DATABASE_URL: postgresql://${WORKOUT_DB_USER:-workout_service}:${WORKOUT_DB_PASSWORD}@workout-db:5432/workout_db
+      EXERCISE_SERVICE_URL: http://exercise:8080
+      PROGRESS_SERVICE_URL: http://progress:8000
+      WORKOUT_TO_EXERCISE_TOKEN: ${WORKOUT_TO_EXERCISE_TOKEN:?}
+      WORKOUT_TO_PROGRESS_TOKEN: ${WORKOUT_TO_PROGRESS_TOKEN:?}
+      GOALS_TO_WORKOUT_TOKEN: ${GOALS_TO_WORKOUT_TOKEN:?}
+
+  nutrition:
+    build: ./services/nutrition
+    restart: unless-stopped
+    depends_on:
+      nutrition-db: { condition: service_healthy }
+    environment:
+      <<: *jwt
+      DATABASE_URL: postgresql://${NUTRITION_DB_USER:-nutrition_service}:${NUTRITION_DB_PASSWORD}@nutrition-db:5432/nutrition_db
+      USER_SERVICE_URL: http://user:8080
+      NUTRITION_TO_USER_TOKEN: ${NUTRITION_TO_USER_TOKEN:?}
+      USER_TO_NUTRITION_TOKEN: ${USER_TO_NUTRITION_TOKEN:?}
+
+  progress:
+    build: ./services/progress
+    restart: unless-stopped
+    depends_on:
+      progress-db: { condition: service_healthy }
+    environment:
+      <<: *jwt
+      DATABASE_URL: postgresql://${PROGRESS_DB_USER:-progress_service}:${PROGRESS_DB_PASSWORD}@progress-db:5432/progress_db
+      USER_SERVICE_URL: http://user:8080
+      PROGRESS_TO_USER_TOKEN: ${PROGRESS_TO_USER_TOKEN:?}
+      GOALS_TO_PROGRESS_TOKEN: ${GOALS_TO_PROGRESS_TOKEN:?}
+      EXERCISE_TO_PROGRESS_TOKEN: ${EXERCISE_TO_PROGRESS_TOKEN:?}
+      WORKOUT_TO_PROGRESS_TOKEN: ${WORKOUT_TO_PROGRESS_TOKEN:?}
+
+  goals:
+    build: ./services/goals
+    restart: unless-stopped
+    depends_on:
+      goals-db: { condition: service_healthy }
+    environment:
+      <<: *jwt
+      DATABASE_URL: postgresql://${GOALS_DB_USER:-goals_service}:${GOALS_DB_PASSWORD}@goals-db:5432/goals_db
+      PROGRESS_SERVICE_URL: http://progress:8000
+      WORKOUT_SERVICE_URL: http://workout:8080
+      GOALS_TO_PROGRESS_TOKEN: ${GOALS_TO_PROGRESS_TOKEN:?}
+      GOALS_TO_WORKOUT_TOKEN: ${GOALS_TO_WORKOUT_TOKEN:?}
+
+  # --- Public entry points -----------------------------------------------
+  gateway:
+    build: ./gateway
+    restart: unless-stopped
+    depends_on: [user, exercise, workout, nutrition, progress, goals]
+    ports:
+      - "127.0.0.1:${GATEWAY_PORT:-8080}:8080"
+
+  frontend:
+    build: ./frontend
+    restart: unless-stopped
+    depends_on: [gateway]
+    ports:
+      - "127.0.0.1:${FRONTEND_PORT:-5173}:80"
+
+volumes:
+  user-data:
+  exercise-data:
+  workout-data:
+  nutrition-data:
+  progress-data:
+  goals-data:
