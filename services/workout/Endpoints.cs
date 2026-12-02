@@ -49,20 +49,22 @@ public static class Endpoints
             if (Validate(input.Name, input.Notes, requireName: false) is { } invalid) return invalid;
             if (input.Completed is false) return Problems.BadRequest("A completed workout cannot be reopened; send completed: true or leave it out");
 
-            // Checks and the Progress call come first, so nothing is written when one of them fails.
-            decimal? weight = null;
             if (input.Completed is true)
             {
                 if (workout!.CompletedAt is not null) return Problems.Conflict("This workout is already completed");
-                (var outcome, weight) = await deps.LatestWeightAsync(workout.UserId);
+                var (outcome, weight) = await deps.LatestWeightAsync(workout.UserId);
                 if (outcome == Outcome.Unavailable) return Problems.Unavailable("Progress Service is unavailable");
+                if (!await store.CompleteAsync(id, weight, input.Name?.Trim(), input.PlannedFor, input.Notes?.Trim()))
+                    return Problems.Conflict("This workout is already completed");
+            }
+            else if (input.Name is not null || input.PlannedFor is not null || input.Notes is not null)
+            {
+                await store.UpdateAsync(id, input.Name?.Trim() ?? workout!.Name, input.PlannedFor ?? workout!.PlannedFor, input.Notes?.Trim() ?? workout!.Notes);
             }
 
-            if (input.Name is not null || input.PlannedFor is not null || input.Notes is not null)
-                await store.UpdateAsync(id, input.Name?.Trim() ?? workout!.Name, input.PlannedFor ?? workout!.PlannedFor, input.Notes?.Trim() ?? workout!.Notes);
-            if (input.Completed is true && !await store.CompleteAsync(id, weight))
-                return Problems.Conflict("This workout is already completed");
-            return Results.Ok(await store.DetailAsync((await store.FindAsync(id))!));
+            return await store.FindAsync(id) is { } updated
+                ? Results.Ok(await store.DetailAsync(updated))
+                : Problems.NotFound("Workout not found");
         })
         .Produces<WorkoutDetail>().ProducesProblem(400).ProducesProblem(403).ProducesProblem(404).ProducesProblem(409).ProducesProblem(503);
 
