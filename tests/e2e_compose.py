@@ -97,12 +97,16 @@ def register(name):
 def main():
     today = date.today().isoformat()
     print("Gateway and frontend")
+    if not wait_until(lambda: call("GET", "/api/users/me", base=FRONTEND)[0] == 401):
+        raise RuntimeError("Frontend, gateway and User did not become ready")
     expect("gateway health", call("GET", "/health"), 200)
     check("frontend serves the app", call("GET", "/", base=FRONTEND)[0] == 200)
     expect("frontend forwards /api to gateway", call("GET", "/api/users/me", base=FRONTEND), 401)
 
     print("User")
     email, ana, ana_id = register("Ana")
+    if not wait_until(lambda: all_up(ana)):
+        raise RuntimeError("One or more services did not become ready")
     _, bor, _ = register("Bor")
     expect("POST login", call("POST", "/api/auth/login", {"email": email, "password": "geslo-1234"}), 200)
     expect("login with wrong password", call("POST", "/api/auth/login", {"email": email, "password": "napacno-geslo"}), 401)
