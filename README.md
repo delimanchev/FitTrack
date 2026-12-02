@@ -51,7 +51,7 @@ Ukaz zgradi in zažene šest mikrostoritev, šest ločenih baz PostgreSQL, API G
 | `http://localhost:5173` | Frontend (React + Vite, nginx) |
 | `http://localhost:8080` | API Gateway (YARP), javne poti `/api/*` |
 
-Baze in vrata posameznih storitev niso objavljena na gostitelju. Vrednosti v `.env.example` so lokalne nadomestne vrednosti. Za lastne vrednosti datoteko kopiramo v `.env` in zaženemo `docker compose up --build -d`. Lokalni administrator za urejanje kataloga vaj je določen z `ADMIN_EMAIL` in `ADMIN_PASSWORD`.
+Gateway in frontend sta na gostitelju dostopna prek lokalnega vmesnika 127.0.0.1. Baze in vrata posameznih storitev ostanejo v omrežju Compose. Vrednosti v `.env.example` so lokalne nadomestne vrednosti. Za lastne vrednosti datoteko kopiramo v `.env` in zaženemo `docker compose up --build -d`. Lokalni administrator za urejanje kataloga vaj je določen z `ADMIN_EMAIL` in `ADMIN_PASSWORD`.
 
 Celoten sistem preverimo z `python tests/e2e_compose.py`. Skripta prek gatewaya preizkusi REST operacije vseh storitev, vseh osem klicev med storitvami, skrite interne poti, dostop do tujih podatkov, izpade odvisnosti in ohranitev podatkov po ponovnem zagonu. Navodila za zagon in teste posamezne storitve so v njenem README.
 
