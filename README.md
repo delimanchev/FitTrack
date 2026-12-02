@@ -51,9 +51,31 @@ Ukaz zgradi in zažene šest mikrostoritev, šest ločenih baz PostgreSQL, API G
 | `http://localhost:5173` | Frontend (React + Vite, nginx) |
 | `http://localhost:8080` | API Gateway (YARP), javne poti `/api/*` |
 
-Gateway in frontend sta na gostitelju dostopna prek lokalnega vmesnika 127.0.0.1. Baze in vrata posameznih storitev ostanejo v omrežju Compose. Vrednosti v `.env.example` so lokalne nadomestne vrednosti. Za lastne vrednosti datoteko kopiramo v `.env` in zaženemo `docker compose up --build -d`. Lokalni administrator za urejanje kataloga vaj je določen z `ADMIN_EMAIL` in `ADMIN_PASSWORD`.
+Gateway in frontend sta na gostitelju dostopna prek lokalnega vmesnika 127.0.0.1. Baze in vrata posameznih storitev ostanejo v omrežju Compose. Vrednosti v `.env.example` so namenjene lokalnemu zagonu. Za lastne vrednosti datoteko kopiramo v `.env` in zaženemo `docker compose up --build -d`.
 
-Celoten sistem preverimo z `python tests/e2e_compose.py`. Skripta prek gatewaya preizkusi REST operacije vseh storitev, vseh osem klicev med storitvami, skrite interne poti, dostop do tujih podatkov, izpade odvisnosti in ohranitev podatkov po ponovnem zagonu. Navodila za zagon in teste posamezne storitve so v njenem README.
+| Spremenljivke v `.env.example` | Namen |
+| --- | --- |
+| `JWT_SECRET`, `JWT_ISSUER`, `JWT_AUDIENCE` | Podpisovanje in preverjanje uporabniških žetonov |
+| `*_DB_USER`, `*_DB_PASSWORD` | Ločene poverilnice za vseh šest baz |
+| `*_TO_*_TOKEN` | Ločena poverilnica za vsak par klicatelja in prejemnika |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Lokalni administrator za urejanje kataloga |
+| `GATEWAY_PORT`, `FRONTEND_PORT` | Zunanja lokalna vrata gatewaya in frontenda |
+
+Po zagonu celoten sistem preverimo z `python tests/e2e_compose.py`. Skripta preizkusi matriko REST za vseh šest storitev, primerja uspešne zahteve z OpenAPI ter preveri interne klice, avtentikacijo, izpade in trajno hrambo. Med testom se storitve ustavijo in ponovno zaženejo, zato uporabimo lokalno testno okolje. Za zagon z lastno konfiguracijo nastavimo še `ENV_FILE` na `.env` ter po potrebi `GATEWAY_URL`, `FRONTEND_URL`, `ADMIN_EMAIL` in `ADMIN_PASSWORD` za testni proces.
+
+### OpenAPI
+
+Vsaka mikrostoritev izpostavi lasten `/openapi.json` v omrežju Compose. Naslovi so `http://user:8080/openapi.json`, `http://exercise:8080/openapi.json`, `http://workout:8080/openapi.json`, `http://nutrition:8000/openapi.json`, `http://progress:8000/openapi.json` in `http://goals:8000/openapi.json`. Iz korena repozitorija po zagonu s privzetimi nastavitvami izvozimo dokumente v trenutno mapo v PowerShellu.
+
+```powershell
+foreach ($service in @('user', 'exercise', 'workout', 'nutrition', 'progress', 'goals')) {
+    $port = if ($service -in @('user', 'exercise', 'workout')) { 8080 } else { 8000 }
+    docker compose --env-file .env.example exec -T nutrition python -c "import sys, urllib.request; print(urllib.request.urlopen(sys.argv[1]).read().decode())" "http://${service}:${port}/openapi.json" |
+        Set-Content -Encoding UTF8 "${service}-openapi.json"
+}
+```
+
+Navodila za samostojen zagon in teste posamezne storitve so v njenem README v mapi `services/`.
 
 ## REST API
 
@@ -69,14 +91,15 @@ Frontend kliče poti `/api/*` prek gatewaya. V tabeli so poti za gateway in mikr
 | Goals | `/api/goals`<br>`/api/goals/{id}/status` | `/api/goals`<br>`/api/goals/{id}/reminders` | `/api/goals/{id}`<br>`/api/goals/{id}/reminders/{reminderId}` | `/api/goals/{id}`<br>`/api/goals/{id}/reminders/{reminderId}` |
 
 - `PUT` zamenja celoten zapis. `PATCH /api/users/me`, `PATCH /api/workouts/{id}`, `PATCH /api/meals/{id}` in `PATCH /api/goals/{id}` omogočajo delne spremembe. Prek `PATCH /api/workouts/{id}` se trening tudi zaključi.
-- Za pregled dodatnih virov sta predvideni poti `GET /api/muscle-groups` in `GET /api/progress/body-measurements`. Podrobnosti treninga oziroma obroka vrnejo tudi postavke. Seznam ciljev vsebuje nastavitve opomnikov. Cilji hranijo nastavitve opomnikov v lastni bazi.
+- Poti `GET /api/muscle-groups` in `GET /api/progress/body-measurements` vrneta dodatne vire. Podrobnosti treninga oziroma obroka vrnejo tudi postavke. Seznam ciljev vsebuje nastavitve opomnikov, ki jih Goals hrani v lastni bazi.
 - Izbris uporabniških nastavitev ponastavi profil na privzete nastavitve. Izbris zapisa z lastnimi podrejenimi postavkami odstrani tudi te postavke v isti transakciji. Izbris mišične skupine, ki jo uporablja vaja, vrne `409`.
-- Predvideni odgovori so `201` pri ustvarjanju, `200` za branje, prijavo in posodobitve ter `204` ob uspešnem brisanju. Napake uporabljajo `400` za neveljavne podatke, `401` za manjkajočo ali neveljavno prijavo, `403` za nedovoljen dostop, `404` za manjkajoč vir, `409` za konflikt in `503` za nedosegljivo odvisnost.
-- Javna registracija ustvari vlogo `USER`. Za spremembe kataloga je potrebna vloga `ADMIN`. Storitve preverijo podpis, izdajatelja, občinstvo, rok veljavnosti JWT in pravice. Za lastne podatke uporabijo `sub` iz JWT. Testni administrator se v lokalnem okolju pripravi prek okoljske konfiguracije.
+- Uspešni odgovori so `201` pri ustvarjanju, `200` za branje, prijavo in posodobitve ter `204` ob uspešnem brisanju. Napake uporabljajo `400` za neveljavne podatke, `401` za manjkajočo ali neveljavno prijavo, `403` za nedovoljen dostop, `404` za manjkajoč vir, `409` za konflikt in `503` za nedosegljivo odvisnost.
+- Zahteve in odgovori uporabljajo JSON. User uporablja UUID za uporabnike, drugi viri imajo celoštevilske ID-je. Nutrition za datum obroka uporablja `meal_date`, Progress za datum meritve pa `measuredAt`. Napake ASP.NET Core uporabljajo Problem Details, FastAPI vrne `detail`, NestJS pa `message`. Frontend prikaz napake prilagodi obliki odgovora.
+- Javna registracija ustvari vlogo `USER`. Za spremembe kataloga je potrebna vloga `ADMIN`. Storitve preverijo podpis HS256, `iss`, `aud`, `exp` in po potrebi `role`. Lastnika podatkov določa `sub` iz JWT.
 
 ### Klici med storitvami
 
-Interni klici uporabljajo imena storitev v omrežju Compose in spodnje poti brez predpone `/api`. Klicatelj pošlje storitveno poverilnico, prejemnik pa preveri identiteto in dovoljenje klicatelja. Pri uporabniških poizvedbah se posreduje tudi podatek o uporabniku, pridobljen iz preverjene identitete uporabnika. Gateway usmerja javne poti, interne obravnave pa berejo lastno bazo brez povratnega klica.
+Interni klici uporabljajo imena storitev v omrežju Compose in spodnje poti brez predpone `/api`. Klicatelj pošlje poverilnico v `X-Service-Token`. Pri poizvedbah o uporabniku pošlje njegov preverjen ID v `X-User-Id` ali na poti `/users/{userId}`. Gateway usmerja javne poti, interne obravnave pa berejo lastno bazo brez povratnega klica. Goals pri tedenskem cilju pošlje datuma po UTC od ponedeljka (vključno) do naslednjega ponedeljka (izključno).
 
 | Klicatelj → prejemnik | Interna zahteva | Kdaj se izvede |
 | --- | --- | --- |

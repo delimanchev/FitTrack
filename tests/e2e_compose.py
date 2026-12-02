@@ -12,6 +12,7 @@ Only the Python standard library is used.
 """
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -19,6 +20,7 @@ import urllib.error
 import urllib.request
 import uuid
 from datetime import date
+from urllib.parse import urlsplit
 
 GATEWAY = os.environ.get("GATEWAY_URL", "http://localhost:8080")
 FRONTEND = os.environ.get("FRONTEND_URL", "http://localhost:5173")
@@ -26,6 +28,7 @@ COMPOSE = ["docker", "compose", "--env-file", os.environ.get("ENV_FILE", ".env.e
 ADMIN = (os.environ.get("ADMIN_EMAIL", "admin@fittrack.local"), os.environ.get("ADMIN_PASSWORD", "change-me-admin"))
 
 passed, failed = 0, []
+public_calls = set()
 
 
 def call(method, path, body=None, token=None, base=GATEWAY):
@@ -37,6 +40,8 @@ def call(method, path, body=None, token=None, base=GATEWAY):
         request.add_header("Content-Type", "application/json")
     try:
         with urllib.request.urlopen(request, timeout=15) as response:
+            if base == GATEWAY and path.startswith("/api/"):
+                public_calls.add((method, urlsplit(path).path, str(response.status)))
             raw = response.read()
             try:
                 return response.status, json.loads(raw) if raw else None
@@ -66,7 +71,46 @@ def expect(name, result, status):
 
 
 def compose(*args):
-    subprocess.run([*COMPOSE, *args], check=True, capture_output=True)
+    return subprocess.run([*COMPOSE, *args], check=True, capture_output=True).stdout
+
+
+def service_get(url):
+    # Fetch from inside Compose so individual services need no published ports.
+    code = """
+import sys, urllib.error, urllib.request
+try:
+    with urllib.request.urlopen(sys.argv[1], timeout=10) as response:
+        sys.stdout.buffer.write(response.read())
+except urllib.error.HTTPError as error:
+    print(error.code)
+"""
+    return json.loads(compose("exec", "-T", "nutrition", "python", "-c", code, url))
+
+
+def check_openapi():
+    print("OpenAPI: compare successful REST calls with all six service contracts")
+    ports = {"user": 8080, "exercise": 8080, "workout": 8080,
+             "nutrition": 8000, "progress": 8000, "goals": 8000}
+    documented = set()
+    for service, port in ports.items():
+        spec = service_get(f"http://{service}:{port}/openapi.json")
+        check(f"{service} exposes OpenAPI", str(spec.get("openapi", "")).startswith("3."))
+        matched = {method: set() for method in ("GET", "POST", "PUT", "DELETE")}
+        for template, operations in spec["paths"].items():
+            if not template.startswith("/api/"):
+                continue
+            pattern = re.sub(r"\\\{[^}]+\\\}", "[^/]+", re.escape(template))
+            for method, path, status in public_calls:
+                operation = operations.get(method.lower(), {})
+                if re.fullmatch(pattern, path) and status in operation.get("responses", {}):
+                    documented.add((method, path, status))
+                    if method in matched:
+                        matched[method].add(template)
+        counts = ", ".join(f"{method} {len(paths)}" for method, paths in matched.items())
+        check(f"{service} has at least two tested and documented routes per method ({counts})",
+              all(len(paths) >= 2 for paths in matched.values()))
+    missing = sorted(public_calls - documented)
+    check("all successful public calls match a documented path, method and status", not missing, missing)
 
 
 def wait_until(predicate, seconds=60):
@@ -140,7 +184,14 @@ def main():
     print("Progress (Progress -> User)")
     weight = expect("POST /api/progress", call("POST", "/api/progress", {"weightKg": 70, "measuredAt": today}, ana), 201)
     expect("invalid weight", call("POST", "/api/progress", {"weightKg": -5, "measuredAt": today}, ana), 400)
+    expect("GET weight history", call("GET", "/api/progress", token=ana), 200)
     expect("GET /api/progress/latest", call("GET", "/api/progress/latest", token=ana), 200)
+    expect("PUT weight", call("PUT", f"/api/progress/{weight['id']}", {"weightKg": 70, "measuredAt": today}, ana), 200)
+    body = {"area": "Pas", "circumferenceCm": 82, "measuredAt": today}
+    measurement = expect("POST body measurement", call("POST", "/api/progress/body-measurements", body, ana), 201)
+    measurement_path = f"/api/progress/body-measurements/{measurement['id']}"
+    expect("PUT body measurement", call("PUT", measurement_path, {**body, "circumferenceCm": 81}, ana), 200)
+    expect("DELETE body measurement", call("DELETE", measurement_path, token=ana), 204)
     estimate = expect("Exercise -> Progress", call("GET", f"/api/exercises/{squat['id']}/energy-estimate?minutes=30", token=ana), 200)
     check("energy estimate uses latest weight", estimate and estimate.get("weightKg") == 70, estimate)
 
@@ -171,18 +222,38 @@ def main():
     weekly = expect("POST weekly goal", call("POST", "/api/goals", {"goalType": "weekly_workouts", "target": 4}, ana), 201)
     status = expect("Goals -> Workout", call("GET", f"/api/goals/{weekly['id']}/status", token=ana), 200)
     check("weekly goal counts completed workout", status and status.get("completed") == 1, status)
+    expect("GET goals", call("GET", "/api/goals", token=ana), 200)
+    goal_path = f"/api/goals/{weekly['id']}"
+    expect("PUT goal", call("PUT", goal_path, {"goalType": "weekly_workouts", "target": 5}, ana), 200)
+    reminder = expect("POST reminder", call("POST", f"{goal_path}/reminders",
+                      {"dayOfWeek": 1, "time": "17:00"}, ana), 201)
+    reminder_path = f"{goal_path}/reminders/{reminder['id']}"
+    expect("PUT reminder", call("PUT", reminder_path, {"dayOfWeek": 2, "time": "18:00"}, ana), 200)
+    expect("DELETE reminder", call("DELETE", reminder_path, token=ana), 204)
+    expect("DELETE goal", call("DELETE", goal_path, token=ana), 204)
 
     print("Nutrition (Nutrition -> User, User -> Nutrition)")
     meal = expect("Nutrition -> User (POST meal)", call("POST", "/api/meals", {"name": "Kosilo", "meal_date": today,
                   "items": [{"name": "Riž", "quantity": 2, "calories": 130, "protein": 3, "carbs": 28, "fat": 1}]}, ana), 201)
     overview = expect("User -> Nutrition (overview)", call("GET", f"/api/users/me/overview?date={today}", token=ana), 200)
     check("overview counts today's meal", overview and overview.get("mealsToday") == 1, overview)
-    expect("other user's meal", call("GET", f"/api/meals/{meal['id']}", token=bor), 403)
+    meal_path = f"/api/meals/{meal['id']}"
+    expect("GET meals by date", call("GET", f"/api/meals?date={today}", token=ana), 200)
+    expect("GET meal details", call("GET", meal_path, token=ana), 200)
+    expect("other user's meal", call("GET", meal_path, token=bor), 403)
+    expect("PUT meal", call("PUT", meal_path, {"name": "Kosilo po treningu", "meal_date": today}, ana), 200)
+    food = {"name": "Jabolko", "quantity": 1, "calories": 52, "protein": 0.3, "carbs": 14, "fat": 0.2}
+    meal_item = expect("POST meal item", call("POST", f"{meal_path}/items", food, ana), 201)
+    meal_item_path = f"{meal_path}/items/{meal_item['id']}"
+    expect("PUT meal item", call("PUT", meal_item_path, {**food, "quantity": 2}, ana), 200)
+    expect("DELETE meal item", call("DELETE", meal_item_path, token=ana), 204)
 
     print("Internal routes are not public")
     for path in ("/users/" + ana_id, f"/exercises/{squat['id']}", "/progress/latest",
                  f"/meals/summary?date={today}", f"/workouts/completed?from={today}&to={today}"):
         expect(f"gateway hides {path.split('?')[0]}", call("GET", path, token=ana), 404)
+    check("User rejects a direct internal request without service credentials",
+          service_get(f"http://user:8080/users/{ana_id}") == 403)
 
     print("Dependency outages")
     compose("stop", "nutrition")
@@ -194,6 +265,7 @@ def main():
     still_open = call("GET", f"/api/workouts/{open_workout['id']}", token=ana)[1]
     check("nothing written when Progress is down", still_open["completedAt"] is None)
     expect("energy estimate with Progress down", call("GET", f"/api/exercises/{squat['id']}/energy-estimate?minutes=10", token=ana), 503)
+    expect("goal status with Progress down", call("GET", f"/api/goals/{weight_goal['id']}/status", token=ana), 503)
     compose("start", "progress")
     compose("stop", "exercise")
     expect("add item with Exercise down", call("POST", f"/api/workouts/{open_workout['id']}/exercises",
@@ -201,6 +273,7 @@ def main():
     compose("start", "exercise")
     compose("stop", "user")
     expect("meal with User down", call("POST", "/api/meals", {"name": "Večerja", "meal_date": today, "items": []}, ana), 503)
+    expect("record weight with User down", call("POST", "/api/progress", {"weightKg": 71, "measuredAt": today}, ana), 503)
     compose("start", "user")
     wait_until(lambda: all_up(ana))
 
@@ -210,12 +283,16 @@ def main():
     expect("login after restart", call("POST", "/api/auth/login", {"email": email, "password": "geslo-1234"}), 200)
     check("workout kept", call("GET", f"/api/workouts/{wid}", token=ana)[1].get("completedAt") is not None)
     check("weight kept", call("GET", "/api/progress/latest", token=ana)[1].get("weightKg") == 70)
+    check("weight goal kept", call("GET", f"/api/goals/{weight_goal['id']}/status", token=ana)[1].get("percent") == 50)
+    check("meal kept", call("GET", meal_path, token=ana)[1].get("name") == "Kosilo po treningu")
+    expect("DELETE meal", call("DELETE", meal_path, token=ana), 204)
 
     print("Account deletion")
     expect("DELETE /api/users/me", call("DELETE", "/api/users/me", token=bor), 204)
     expect("deleted user's old token", call("GET", "/api/users/me", token=bor), 401)
     expect("deleted user cannot log meals", call("POST", "/api/meals", {"name": "X", "meal_date": today, "items": []}, bor), 404)
     expect("DELETE weight", call("DELETE", f"/api/progress/{weight['id']}", token=ana), 204)
+    check_openapi()
 
     print(f"\n{passed} passed, {len(failed)} failed")
     if failed:
