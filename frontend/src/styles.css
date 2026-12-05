@@ -191,3 +191,14 @@ progress { flex: 1; min-width: 0; height: .85rem; accent-color: var(--accent); }
 .checkbox input { width: auto; }
 .compact { width: auto; }
 .full { flex-basis: 100%; }
+
+/* Toast notifications */
+.toasts { position: fixed; right: 1rem; bottom: 1rem; z-index: 10; display: grid; gap: .5rem; width: min(22rem, calc(100% - 2rem)); }
+.toast {
+  display: flex; align-items: center; justify-content: space-between; gap: .75rem;
+  padding: .75rem .9rem; border: 1px solid var(--border); border-radius: 8px;
+  background: #fff; box-shadow: 0 6px 20px rgb(22 40 34 / .15);
+}
+.toast.success { background: var(--accent-light); color: var(--accent-dark); }
+.toast.error { background: #fff1ee; color: #7d2a20; border-color: #f0c9c0; }
+.toast button { border: 0; background: none; color: inherit; font-size: 1.2rem; line-height: 1; }
