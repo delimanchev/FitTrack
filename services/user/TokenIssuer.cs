@@ -12,13 +12,17 @@ public class TokenIssuer(JwtSettings jwt, int lifetimeMinutes)
     public TokenResponse Issue(UserRow user)
     {
         var handler = new JsonWebTokenHandler();
+        var now = DateTime.UtcNow;
+        // Payload: sub, name, iat and exp, plus role, email, iss and aud.
         var token = handler.CreateToken(new SecurityTokenDescriptor
         {
             Issuer = jwt.Issuer,
             Audience = jwt.Audience,
-            Expires = DateTime.UtcNow.AddMinutes(lifetimeMinutes),
+            IssuedAt = now,
+            Expires = now.AddMinutes(lifetimeMinutes),
             Subject = new ClaimsIdentity([
                 new Claim("sub", user.Id.ToString()),
+                new Claim("name", user.DisplayName),
                 new Claim("role", user.Role),
                 new Claim("email", user.Email),
             ]),
