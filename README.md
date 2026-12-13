@@ -44,24 +44,25 @@ Potrebujemo Docker Desktop ali Docker Engine z vtičnikom Compose. Iz korena rep
 docker compose --env-file .env.example up --build -d
 ```
 
-Ukaz zgradi in zažene šest mikrostoritev, šest ločenih baz PostgreSQL, API Gateway in frontend. Vsaka storitev ob zagonu izvede svoje migracije. Podatki ostanejo v imenovanih volumnih tudi po `docker compose down`. Brisanje podatkov: `docker compose down -v`.
+Ukaz zgradi in zažene šest mikrostoritev, storitev Logs, sedem ločenih baz PostgreSQL, RabbitMQ, API Gateway in frontend. Vsaka storitev ob zagonu izvede svoje migracije. Podatki ostanejo v imenovanih volumnih tudi po `docker compose down`. Brisanje podatkov: `docker compose down -v`.
 
 | Naslov | Kaj je tam |
 | --- | --- |
 | `http://localhost:5173` | Frontend (React + Vite, nginx) |
 | `http://localhost:8080` | API Gateway (YARP), javne poti `/api/*` |
+| `http://localhost:8081` | [Logs](services/logs/README.md), prenos in pregled logov za administratorja |
 | `http://localhost:15672` | RabbitMQ management |
 
-Gateway, frontend in RabbitMQ management so na gostitelju dostopni prek lokalnega vmesnika 127.0.0.1. Baze in vrata posameznih storitev ostanejo v omrežju Compose. Vrednosti v `.env.example` so namenjene lokalnemu zagonu. Za lastne vrednosti datoteko kopiramo v `.env` in zaženemo `docker compose up --build -d`.
+Gateway, frontend, Logs in RabbitMQ management so na gostitelju dostopni prek lokalnega vmesnika 127.0.0.1. Baze in vrata posameznih storitev ostanejo v omrežju Compose. Vrednosti v `.env.example` so namenjene lokalnemu zagonu. Za lastne vrednosti datoteko kopiramo v `.env` in zaženemo `docker compose up --build -d`.
 
 | Spremenljivke v `.env.example` | Namen |
 | --- | --- |
 | `JWT_SECRET`, `JWT_ISSUER`, `JWT_AUDIENCE` | Podpisovanje in preverjanje uporabniških žetonov |
-| `*_DB_USER`, `*_DB_PASSWORD` | Ločene poverilnice za vseh šest baz |
+| `*_DB_USER`, `*_DB_PASSWORD` | Ločene poverilnice za vseh sedem baz |
 | `*_TO_*_TOKEN` | Ločena poverilnica za vsak par klicatelja in prejemnika |
 | `RABBITMQ_USER`, `RABBITMQ_PASSWORD` | Uporabnik RabbitMQ za loge |
-| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Lokalni administrator za urejanje kataloga |
-| `GATEWAY_PORT`, `FRONTEND_PORT`, `RABBITMQ_MANAGEMENT_PORT` | Zunanja lokalna vrata gatewaya, frontenda in RabbitMQ management |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Lokalni administrator za urejanje kataloga in pregled logov |
+| `GATEWAY_PORT`, `FRONTEND_PORT`, `LOGS_PORT`, `RABBITMQ_MANAGEMENT_PORT` | Zunanja lokalna vrata gatewaya, frontenda, storitve Logs in RabbitMQ management |
 
 Po zagonu celoten sistem preverimo z `python tests/e2e_compose.py`. Skripta preizkusi matriko REST za vseh šest storitev, primerja uspešne zahteve z OpenAPI ter preveri interne klice, avtentikacijo, izpade in trajno hrambo. Med testom se storitve ustavijo in ponovno zaženejo, zato uporabimo lokalno testno okolje. Za zagon z lastno konfiguracijo nastavimo še `ENV_FILE` na `.env` ter po potrebi `GATEWAY_URL`, `FRONTEND_URL`, `ADMIN_EMAIL` in `ADMIN_PASSWORD` za testni proces.
 

@@ -63,3 +63,15 @@ V loge ne zapisujemo gesel, žetonov JWT, vrednosti `X-Service-Token` in vsebine
 1. Gateway vsaki zahtevi brez glave `X-Correlation-Id` dodeli nov UUID in ga pošlje naprej.
 2. Storitev glavo prebere, jo uporabi v logih in vrne v odgovoru. Če glave ni ali ni veljavna, ustvari nov UUID. Veljavna vrednost ima največ 64 znakov: črke, številke in `-`.
 3. Ob klicu druge storitve pošlje isto vrednost naprej. Tako imajo vsi logi ene uporabnikove zahteve isti correlation ID.
+
+## Storitev Logs
+
+Storitev teče na `http://localhost:8081`. Klici potrebujejo JWT z vlogo `ADMIN`, primeri so v [README storitve](../services/logs/README.md).
+
+| Klic | Kaj naredi |
+| --- | --- |
+| `POST /logs` | prenese vse čakajoče loge iz vrste v bazo `logs_db` |
+| `GET /logs/{datumOd}/{datumDo}` | vrne loge med datumoma, oba dneva sta vključena |
+| `DELETE /logs` | izbriše vse loge iz baze |
+
+Svojih zahtev storitev Logs ne pošilja v vrsto, sicer ta po prenosu ne bi bila nikoli prazna.
