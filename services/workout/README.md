@@ -37,6 +37,7 @@ Vsi klici imajo časovno omejitev 2 s.
 | `EXERCISE_SERVICE_URL`, `PROGRESS_SERVICE_URL` | Osnovna naslova odvisnih storitev |
 | `WORKOUT_TO_EXERCISE_TOKEN`, `WORKOUT_TO_PROGRESS_TOKEN` | Poverilnici za klica Workout → Exercise in Workout → Progress |
 | `GOALS_TO_WORKOUT_TOKEN` | Poverilnica, ki jo Workout sprejme od Goals |
+| `RABBITMQ_URL` | Povezava do RabbitMQ za loge. Če ni nastavljena, gredo logi samo v konzolo. |
 
 Iz mape `services/workout` z .NET 10 SDK in nastavljenimi spremenljivkami poženemo `dotnet run`. Ob zagonu se izvedejo migracije. Dokument OpenAPI je na `/openapi.json`, Swagger UI pa na `/docs`. Sliko zgradimo z `docker build -t fittrack-workout .`. Vsebnik posluša na vratih `8080`.
 

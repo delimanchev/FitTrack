@@ -89,6 +89,15 @@ def call(method, url, body=None, token=None, headers=None):
             return error.code, None
 
 
+def response_correlation_id(url, headers=None):
+    request = urllib.request.Request(url, headers=dict(headers or {}))
+    try:
+        with urllib.request.urlopen(request, timeout=10) as response:
+            return response.headers.get("X-Correlation-Id")
+    except urllib.error.HTTPError as error:
+        return error.headers.get("X-Correlation-Id")
+
+
 class ExerciseServiceTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -104,6 +113,8 @@ class ExerciseServiceTest(unittest.TestCase):
             **os.environ,
             "ASPNETCORE_URLS": cls.base,
             "DATABASE_URL": database,
+            # Nothing listens here: the service has to work without RabbitMQ.
+            "RABBITMQ_URL": f"amqp://test:test@127.0.0.1:{free_port()}/%2F",
             "JWT_SECRET": JWT_SECRET, "JWT_ISSUER": ISSUER, "JWT_AUDIENCE": AUDIENCE,
             "PROGRESS_SERVICE_URL": f"http://127.0.0.1:{cls.progress.server_port}",
             "EXERCISE_TO_PROGRESS_TOKEN": EXERCISE_TO_PROGRESS,
@@ -255,6 +266,23 @@ class ExerciseServiceTest(unittest.TestCase):
         for path in ("/api/exercises", "/api/exercises/{id}", "/api/muscle-groups", "/api/muscle-groups/{groupId}",
                      "/api/exercises/{id}/energy-estimate", "/exercises/{exerciseId}"):
             self.assertIn(path, spec["paths"])
+
+    def test_correlation_id_is_created_when_missing_or_invalid(self):
+        # The requests have no token: the ID must be there for rejected requests too.
+        url = self.base + "/api/exercises"
+        self.assertEqual(response_correlation_id(url, {"X-Correlation-Id": "moj-id-1"}), "moj-id-1")
+        created = response_correlation_id(url)
+        self.assertEqual(str(uuid.UUID(created)), created)
+        for bad in ("a" * 65, "id with spaces", "id;drop"):
+            uuid.UUID(response_correlation_id(url, {"X-Correlation-Id": bad}))
+
+    def test_correlation_id_is_sent_to_progress(self):
+        FakeProgress.mode = "weight"
+        exercise_id = call("GET", self.base + "/api/exercises", token=self.user)[1][0]["id"]
+        status, _ = call("GET", f"{self.base}/api/exercises/{exercise_id}/energy-estimate?minutes=30",
+                         token=self.user, headers={"X-Correlation-Id": "sled-exercise-1"})
+        self.assertEqual(status, 200)
+        self.assertEqual(FakeProgress.calls[-1][1].get("X-Correlation-Id"), "sled-exercise-1")
 
 
 if __name__ == "__main__":

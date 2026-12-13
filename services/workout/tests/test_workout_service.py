@@ -52,6 +52,7 @@ class Fake(BaseHTTPRequestHandler):
     exercise_up = True
     progress_mode = "weight"  # weight | none | down
     progress_calls = []
+    correlation_ids = []
     progress_entered = None
     progress_release = None
 
@@ -63,6 +64,7 @@ class Fake(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_GET(self):
+        Fake.correlation_ids.append(self.headers.get("X-Correlation-Id"))
         token = self.headers.get("X-Service-Token")
         if self.path.startswith("/exercises/"):
             if token != TOKENS["exercise"]:
@@ -111,6 +113,15 @@ def call(method, url, body=None, token=None, headers=None):
             return error.code, None
 
 
+def response_correlation_id(url, headers=None):
+    request = urllib.request.Request(url, headers=dict(headers or {}))
+    try:
+        with urllib.request.urlopen(request, timeout=10) as response:
+            return response.headers.get("X-Correlation-Id")
+    except urllib.error.HTTPError as error:
+        return error.headers.get("X-Correlation-Id")
+
+
 class WorkoutServiceTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -127,6 +138,8 @@ class WorkoutServiceTest(unittest.TestCase):
             **os.environ,
             "ASPNETCORE_URLS": cls.base,
             "DATABASE_URL": database,
+            # Nothing listens here: the service has to work without RabbitMQ.
+            "RABBITMQ_URL": f"amqp://test:test@127.0.0.1:{free_port()}/%2F",
             "JWT_SECRET": JWT_SECRET, "JWT_ISSUER": ISSUER, "JWT_AUDIENCE": AUDIENCE,
             "EXERCISE_SERVICE_URL": fake_url,
             "PROGRESS_SERVICE_URL": fake_url,
@@ -309,6 +322,27 @@ class WorkoutServiceTest(unittest.TestCase):
         for path in ("/api/workouts", "/api/workouts/{id}", "/api/workouts/{id}/exercises",
                      "/api/workouts/{id}/exercises/{itemId}", "/workouts/completed"):
             self.assertIn(path, spec["paths"])
+
+    def test_correlation_id_is_created_when_missing_or_invalid(self):
+        # The requests have no token: the ID must be there for rejected requests too.
+        url = self.base + "/api/workouts"
+        self.assertEqual(response_correlation_id(url, {"X-Correlation-Id": "moj-id-1"}), "moj-id-1")
+        created = response_correlation_id(url)
+        self.assertEqual(str(uuid.UUID(created)), created)
+        for bad in ("a" * 65, "id with spaces", "id;drop"):
+            uuid.UUID(response_correlation_id(url, {"X-Correlation-Id": bad}))
+
+    def test_correlation_id_is_sent_to_exercise_and_progress(self):
+        workout = self.new_workout()
+        url = f"{self.base}/api/workouts/{workout['id']}"
+        headers = {"X-Correlation-Id": "sled-workout-1"}
+        Fake.correlation_ids.clear()
+        status, body = call("POST", url + "/exercises", {"exerciseId": next(iter(EXERCISES)), "sets": 3, "reps": 10},
+                            self.token, headers)
+        self.assertEqual(status, 201, body)
+        status, body = call("PATCH", url, {"completed": True}, self.token, headers)
+        self.assertEqual(status, 200, body)
+        self.assertEqual(Fake.correlation_ids, ["sled-workout-1", "sled-workout-1"])
 
 
 if __name__ == "__main__":

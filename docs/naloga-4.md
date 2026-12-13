@@ -54,6 +54,8 @@ V konzoli je isti log v eni vrstici:
 2026-12-13 16:26:04,797 INFO http://workout:8080/api/workouts/3/exercises Correlation: 0b8f5c1e-6f0e-4a53-9d0c-3f6f1c1f7a52 [workout] - POST 201 (35 ms)
 ```
 
+Če klic druge storitve ne uspe (nedosegljiva storitev ali potek časa), klicatelj zapiše dodaten log `ERROR` z URL-jem klicane storitve, npr. `GET failed: HttpRequestException`.
+
 V loge ne zapisujemo gesel, žetonov JWT, vrednosti `X-Service-Token` in vsebine zahtev.
 
 ## Correlation ID

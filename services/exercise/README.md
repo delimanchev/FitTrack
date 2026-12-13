@@ -31,6 +31,7 @@ Uporabnik brez vloge `ADMIN` pri spremembah kataloga dobi `403`. Podvojeno ime v
 | `PROGRESS_SERVICE_URL` | Osnovni naslov storitve Progress |
 | `EXERCISE_TO_PROGRESS_TOKEN` | Poverilnica za klic Exercise → Progress |
 | `WORKOUT_TO_EXERCISE_TOKEN` | Poverilnica, ki jo Exercise sprejme od Workout |
+| `RABBITMQ_URL` | Povezava do RabbitMQ za loge. Če ni nastavljena, gredo logi samo v konzolo. |
 
 Iz mape `services/exercise` z .NET 10 SDK in nastavljenimi spremenljivkami poženemo `dotnet run`. Ob zagonu se izvedejo migracije. Dokument OpenAPI je na `/openapi.json`, Swagger UI pa na `/docs`. Sliko zgradimo z `docker build -t fittrack-exercise .`. Vsebnik posluša na vratih `8080`.
 
