@@ -23,7 +23,9 @@ ITEM = {
 
 class UserStub(BaseHTTPRequestHandler):
     def do_GET(self):
-        self.server.last_request = (self.path, self.headers.get("X-Service-Token"))
+        self.server.last_request = (
+            self.path, self.headers.get("X-Service-Token"), self.headers.get("X-Correlation-Id"),
+        )
         if self.headers.get("X-Service-Token") != "nutrition-test-token":
             status = 403
         elif self.path.startswith("/users/missing-"):
@@ -56,6 +58,7 @@ class NutritionTests(unittest.TestCase):
             "USER_SERVICE_URL": f"http://127.0.0.1:{cls.user_server.server_port}",
             "NUTRITION_TO_USER_TOKEN": "nutrition-test-token",
             "USER_TO_NUTRITION_TOKEN": "user-test-token",
+            "RABBITMQ_URL": "amqp://guest:guest@127.0.0.1:1/%2F",
         }))
         cls.client = cls.enterClassContext(TestClient(app))
 
@@ -78,10 +81,12 @@ class NutritionTests(unittest.TestCase):
         return response.json()
 
     def test_meal_crud_filters_and_ownership(self):
+        self.headers["X-Correlation-Id"] = "nutrition-chain-123"
         meal = self.create_meal()
         url = f"/api/meals/{meal['id']}"
         self.assertEqual(
-            self.user_server.last_request, (f"/users/{self.user_id}", "nutrition-test-token")
+            self.user_server.last_request,
+            (f"/users/{self.user_id}", "nutrition-test-token", "nutrition-chain-123"),
         )
         self.create_meal(meal_date="2026-11-27")
         response = self.client.get("/api/meals", params={"date": DAY}, headers=self.headers)
@@ -144,3 +149,17 @@ class NutritionTests(unittest.TestCase):
         self.assertEqual(set(paths["/api/meals/{meal_id}/items/{item_id}"]), {"put", "delete"})
         self.assertIn("get", paths["/meals/summary"])
         self.assertNotIn("422", paths["/api/meals"]["post"]["responses"])
+
+    def test_correlation_id_is_returned_or_created(self):
+        supplied = self.client.get("/api/meals", headers={**self.headers, "X-Correlation-Id": "meal-test-7"})
+        self.assertEqual(supplied.headers["X-Correlation-Id"], "meal-test-7")
+
+        generated = self.client.get("/api/meals", headers=self.headers)
+        self.assertRegex(generated.headers["X-Correlation-Id"], r"^[0-9a-f-]{36}$")
+
+    def test_request_succeeds_when_rabbitmq_is_unavailable(self):
+        response = self.client.get(
+            "/api/meals", headers={**self.headers, "X-Correlation-Id": "broker-down-1"},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers["X-Correlation-Id"], "broker-down-1")

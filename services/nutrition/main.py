@@ -13,6 +13,7 @@ from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 
 from auth import current_user, internal_user, verify_user
+from request_logging import LogPublisher, add_request_logging
 from schemas import DailySummary, Item, ItemInput, Meal, MealCreate, MealInput, MealPatch, MealSummary
 
 
@@ -48,7 +49,11 @@ async def lifespan(app: FastAPI):
         app.state.settings = settings
         app.state.pool = pool
         app.state.user_api = user_api
-        yield
+        app.state.log_publisher = LogPublisher(os.environ.get("RABBITMQ_URL"), "nutrition")
+        try:
+            yield
+        finally:
+            app.state.log_publisher.close()
 
 
 app = FastAPI(
@@ -59,6 +64,7 @@ app = FastAPI(
         "4XX": {"description": "Request rejected"},
     },
 )
+add_request_logging(app)
 
 
 @app.exception_handler(RequestValidationError)

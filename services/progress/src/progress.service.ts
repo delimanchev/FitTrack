@@ -36,8 +36,10 @@ export class ProgressService {
     return weight;
   }
 
-  async create(userId: string, kind: Kind, value: number, measuredAt: string, area: string | null = null) {
-    await this.verifyUser(userId);
+  async create(
+    userId: string, kind: Kind, value: number, measuredAt: string, correlationId: string, area: string | null = null,
+  ) {
+    await this.verifyUser(userId, correlationId);
     const result = await this.db.pool.query<Measurement>(
       `INSERT INTO measurements (user_id, kind, value, measured_at, area)
        VALUES ($1, $2, $3, $4, $5) RETURNING ${columns}`,
@@ -80,12 +82,15 @@ export class ProgressService {
     throw new ForbiddenException('This measurement belongs to another user');
   }
 
-  private async verifyUser(userId: string) {
+  private async verifyUser(userId: string, correlationId: string) {
     const url = new URL(`/users/${encodeURIComponent(userId)}`, this.settings.userServiceUrl);
     let status: number;
     try {
       const response = await fetch(url, {
-        headers: { 'X-Service-Token': this.settings.progressToUserToken },
+        headers: {
+          'X-Service-Token': this.settings.progressToUserToken,
+          'X-Correlation-Id': correlationId,
+        },
         signal: AbortSignal.timeout(2000),
         redirect: 'error',
       });

@@ -21,6 +21,8 @@ Seznam ciljev podpira `limit` in `offset`. Vsak cilj v seznamu vsebuje svoje opo
 
 Obe zahtevi pošljeta `X-Service-Token` in `X-User-Id`. Če odvisna storitev ni dosegljiva ali vrne nepričakovane podatke, Goals vrne `503`.
 
+Vsaka zahteva dobi ali ohrani `X-Correlation-Id`; Goals ga vrne v odgovoru in ga pošlje Progressu ali Workoutu pri izračunu statusa cilja. Zahtevo zapiše v konzolo in pošlje log v RabbitMQ.
+
 ## Zagon
 
 | Spremenljivka | Vrednost |
@@ -29,6 +31,7 @@ Obe zahtevi pošljeta `X-Service-Token` in `X-User-Id`. Če odvisna storitev ni 
 | `JWT_SECRET`, `JWT_ISSUER`, `JWT_AUDIENCE` | Nastavitve skupnega JWT. Predviden je HS256 s ključem najmanj 32 bajtov. |
 | `PROGRESS_SERVICE_URL`, `WORKOUT_SERVICE_URL` | Osnovna naslova odvisnih storitev |
 | `GOALS_TO_PROGRESS_TOKEN`, `GOALS_TO_WORKOUT_TOKEN` | Poverilnici za klica Goals → Progress in Goals → Workout |
+| `RABBITMQ_URL` | AMQP povezava do RabbitMQ za pošiljanje logov; v Compose se nastavi samodejno |
 
 Iz mape `services/goals` v aktivnem Python okolju in z nastavljenimi spremenljivkami
 

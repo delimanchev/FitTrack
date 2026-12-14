@@ -24,7 +24,7 @@ class DependenciesStub(BaseHTTPRequestHandler):
     def do_GET(self):
         user_id = self.headers.get("X-User-Id", "")
         token = self.headers.get("X-Service-Token")
-        self.server.last_request = (self.path, token, user_id)
+        self.server.last_request = (self.path, token, user_id, self.headers.get("X-Correlation-Id"))
         path = urlsplit(self.path).path
         if user_id.startswith("offline-"):
             return  # Close the connection before sending a response.
@@ -68,6 +68,7 @@ class GoalsTests(unittest.TestCase):
             "WORKOUT_SERVICE_URL": base_url,
             "GOALS_TO_PROGRESS_TOKEN": "test-progress-token",
             "GOALS_TO_WORKOUT_TOKEN": "test-workout-token",
+            "RABBITMQ_URL": "amqp://guest:guest@127.0.0.1:1/%2F",
         }))
         cls.client = cls.enterClassContext(TestClient(app))
 
@@ -121,11 +122,15 @@ class GoalsTests(unittest.TestCase):
 
     def test_weight_progress_in_both_directions_and_missing_measurement(self):
         url = self.create_goal(WEIGHT_GOAL)
-        status = self.client.get(f"{url}/status", headers=self.headers)
+        traced_headers = {**self.headers, "X-Correlation-Id": "goal-progress-trace-8"}
+        status = self.client.get(f"{url}/status", headers=traced_headers)
         self.assertEqual(status.status_code, 200, status.text)
         self.assertEqual(status.json()["weightKg"], 85)
         self.assertEqual(status.json()["percent"], 50)
-        self.assertEqual(self.stub.last_request, ("/progress/latest", "test-progress-token", self.user_id))
+        self.assertEqual(
+            self.stub.last_request,
+            ("/progress/latest", "test-progress-token", self.user_id, "goal-progress-trace-8"),
+        )
         self.client.put(url, headers=self.headers, json={**WEIGHT_GOAL, "startWeightKg": 80, "target": 90})
         self.assertEqual(self.client.get(f"{url}/status", headers=self.headers).json()["percent"], 50)
         self.client.patch(url, headers=self.headers, json={"target": 82})
@@ -140,13 +145,16 @@ class GoalsTests(unittest.TestCase):
 
     def test_weekly_goal_counts_workouts_for_the_utc_week(self):
         url = self.create_goal(WORKOUT_GOAL)
-        response = self.client.get(f"{url}/status", headers=self.headers)
+        traced_headers = {**self.headers, "X-Correlation-Id": "goal-workout-trace-9"}
+        response = self.client.get(f"{url}/status", headers=traced_headers)
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual(response.json(), {
             "goalId": int(url.split("/")[-1]), "target": 4, "completed": 3, "percent": 75,
         })
-        path, token, user_id = self.stub.last_request
-        self.assertEqual((token, user_id), ("test-workout-token", self.user_id))
+        path, token, user_id, correlation_id = self.stub.last_request
+        self.assertEqual((token, user_id, correlation_id), (
+            "test-workout-token", self.user_id, "goal-workout-trace-9",
+        ))
         parsed = urlsplit(path)
         self.assertEqual(parsed.path, "/workouts/completed")
         query = parse_qs(parsed.query)
@@ -181,3 +189,17 @@ class GoalsTests(unittest.TestCase):
         self.assertEqual(set(paths["/api/goals/{goal_id}/reminders"]), {"post"})
         self.assertEqual(set(paths["/api/goals/{goal_id}/reminders/{reminder_id}"]), {"put", "delete"})
         self.assertNotIn("422", paths["/api/goals"]["post"]["responses"])
+
+    def test_correlation_id_is_returned_or_created(self):
+        supplied = self.client.get("/api/goals", headers={**self.headers, "X-Correlation-Id": "goals-test-7"})
+        self.assertEqual(supplied.headers["X-Correlation-Id"], "goals-test-7")
+
+        generated = self.client.get("/api/goals", headers=self.headers)
+        self.assertRegex(generated.headers["X-Correlation-Id"], r"^[0-9a-f-]{36}$")
+
+    def test_request_succeeds_when_rabbitmq_is_unavailable(self):
+        response = self.client.get(
+            "/api/goals", headers={**self.headers, "X-Correlation-Id": "broker-down-2"},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers["X-Correlation-Id"], "broker-down-2")

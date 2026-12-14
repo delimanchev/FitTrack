@@ -14,6 +14,13 @@ export const UserId = createParamDecorator(
     context.switchToHttp().getRequest<AuthRequest>().userId,
 );
 
+export const CorrelationId = createParamDecorator(
+  (_data: unknown, context: ExecutionContext) => {
+    const value = context.switchToHttp().getRequest<AuthRequest>().headers['x-correlation-id'];
+    return typeof value === 'string' ? value : '';
+  },
+);
+
 @Injectable()
 export class JwtGuard implements CanActivate {
   constructor(private readonly settings: Settings) {}

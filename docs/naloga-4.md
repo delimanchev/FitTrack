@@ -21,7 +21,7 @@ Vsaka mikrostoritev svoje loge izpiše v konzolo in jih pošlje v RabbitMQ. Stor
 
 Uporabnika, exchange, vrsto in povezavo med njima ustvari RabbitMQ ob zagonu iz `compose.yaml`. Storitvam jih ni treba ustvarjati, samo objavijo sporočilo. Sporočila so trajna (`delivery_mode` 2) in imajo `content_type` `application/json`.
 
-Storitve ne čakajo na RabbitMQ. Če ni dosegljiv, log ostane v konzoli, zahteva uporabnika pa se izvede normalno. Ko RabbitMQ spet dela, se storitev sama ponovno poveže.
+Storitve ne čakajo na RabbitMQ. Če ni dosegljiv, log ostane v konzoli, zahteva uporabnika pa se izvede normalno. Storitve hranijo največ 1000 čakajočih logov v pomnilniku in jih po ponovni povezavi pošljejo naprej. Ob daljšem izpadu se najstarejši logi zavržejo; pomnilniška vrsta se ob ponovnem zagonu storitve izgubi.
 
 ## Format loga
 
@@ -75,3 +75,12 @@ Storitev teče na `http://localhost:8081`. Klici potrebujejo JWT z vlogo `ADMIN`
 | `DELETE /logs` | izbriše vse loge iz baze |
 
 Svojih zahtev storitev Logs ne pošilja v vrsto, sicer ta po prenosu ne bi bila nikoli prazna.
+
+## Demonstracija
+
+1. Zaženemo sistem z `docker compose --env-file .env.example up --build -d`.
+2. Prijavimo se kot uporabnik in pripravimo zaključen trening ter tedenski cilj. Vmesnik RabbitMQ je na `http://localhost:15672`.
+3. Zahtevamo tedenski cilj z glavo `X-Correlation-Id: demo-123`. V odgovorih Goals in v logu Workout mora biti isti ID.
+4. Prijavimo se kot administrator in pokličemo `POST /logs`, da se sporočila prenesejo v `logs_db`.
+5. Z `GET /logs/{datumOd}/{datumDo}` preverimo loge za današnji datum, nato z `DELETE /logs` počistimo shranjene loge.
+6. Celoten ponovljiv preizkus zaženemo z `python tests/e2e_compose.py`. Skripta preveri loge vseh šestih storitev in vse tri klice storitve Logs.
