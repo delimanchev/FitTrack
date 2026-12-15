@@ -30,6 +30,8 @@ Podatki o hranilih veljajo za enoto. Dve enoti riža v primeru prispevata 260 kc
 
 Ob vnosu obroka Nutrition pokliče `GET /users/{user_id}` z glavo `X-Service-Token`. User vrne `200` za obstoječega uporabnika ali `404`, če ga ni. Pri izpadu User Nutrition vrne `503` brez zapisa obroka. `400` pomeni neveljavne podatke, `401` neveljaven ali manjkajoč JWT, `403` zavrnjen dostop in `404` manjkajoč vir.
 
+Vsaka zahteva dobi ali ohrani `X-Correlation-Id`; Nutrition ga vrne v odgovoru in ga pošlje Userju pri preverjanju novega obroka. Zahtevo zapiše v konzolo in pošlje log v RabbitMQ.
+
 User uporablja interni povzetek z glavama `X-Service-Token` in `X-User-Id`. Druga glava vsebuje ID že prijavljenega uporabnika. Povzetek vrne `date` in `meal_count`.
 
 ## Zagon
@@ -43,6 +45,7 @@ Pred zagonom nastavimo okoljske spremenljivke.
 | `USER_SERVICE_URL` | Osnovni naslov storitve User |
 | `NUTRITION_TO_USER_TOKEN` | Poverilnica, ki jo Nutrition pošlje storitvi User |
 | `USER_TO_NUTRITION_TOKEN` | Poverilnica, ki jo Nutrition sprejme za povzetek |
+| `RABBITMQ_URL` | AMQP povezava do RabbitMQ za pošiljanje logov; v Compose se nastavi samodejno |
 
 Iz mape `services/nutrition` v aktivnem Python okolju
 

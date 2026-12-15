@@ -12,6 +12,7 @@ export class Settings {
   readonly jwtSecret = required('JWT_SECRET');
   readonly jwtIssuer = required('JWT_ISSUER');
   readonly jwtAudience = required('JWT_AUDIENCE');
+  readonly rabbitUrl = process.env.RABBITMQ_URL ?? '';
   readonly userServiceUrl = new URL(required('USER_SERVICE_URL'));
   readonly progressToUserToken = required('PROGRESS_TO_USER_TOKEN');
   readonly internalTokens = [

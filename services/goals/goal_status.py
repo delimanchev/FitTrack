@@ -8,7 +8,11 @@ def get_from_service(request: Request, user_id: str, url: str, token: str, param
     try:
         return request.app.state.client.get(
             url,
-            headers={"X-Service-Token": token, "X-User-Id": user_id},
+            headers={
+                "X-Service-Token": token,
+                "X-User-Id": user_id,
+                "X-Correlation-Id": request.state.correlation_id,
+            },
             params=params,
         )
     except httpx.RequestError:

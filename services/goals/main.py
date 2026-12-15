@@ -14,6 +14,7 @@ from pydantic import ValidationError
 
 from auth import current_user
 from goal_status import weight_status, workout_status
+from request_logging import LogPublisher, add_request_logging
 from schemas import Goal, GoalInput, GoalPatch, Reminder, ReminderInput, WeightStatus, WorkoutStatus
 
 
@@ -55,7 +56,11 @@ async def lifespan(app: FastAPI):
         app.state.settings = settings
         app.state.pool = pool
         app.state.client = client
-        yield
+        app.state.log_publisher = LogPublisher(os.environ.get("RABBITMQ_URL"), "goals")
+        try:
+            yield
+        finally:
+            app.state.log_publisher.close()
 
 
 app = FastAPI(
@@ -63,6 +68,7 @@ app = FastAPI(
     lifespan=lifespan,
     responses={400: {"description": "Invalid request"}, "4XX": {"description": "Request rejected"}},
 )
+add_request_logging(app)
 
 
 @app.exception_handler(RequestValidationError)

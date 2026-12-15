@@ -13,4 +13,6 @@ YARP (ASP.NET Core) posreduje javne poti `/api/*` ustreznim mikrostoritvam v omr
 
 Gateway glave `Authorization` ne spreminja. Vsaka storitev sama preveri JWT. Interne poti (`/users/{id}`, `/exercises/{id}`, `/meals/summary`, `/progress/latest`, `/workouts/completed`) v gatewayu nimajo poti in vrnejo `404`, zato so dosegljive le v omrežju Compose. Tam jih ščitijo storitvene poverilnice `X-Service-Token`.
 
+Zahtevi brez veljavne glave `X-Correlation-Id` gateway dodeli nov UUID, ga pošlje storitvi in vrne v odgovoru. Storitve ga zapišejo v svoje [loge](../docs/naloga-4.md).
+
 Naslov storitve lahko zamenjamo z okoljsko spremenljivko, npr. `ReverseProxy__Clusters__user__Destinations__main__Address=http://localhost:5297`. Vsebnik posluša na vratih `8080`, `GET /health` pa vrne stanje gatewaya.

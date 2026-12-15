@@ -15,6 +15,7 @@ builder.Services.AddHttpClient("progress", client =>
     client.Timeout = TimeSpan.FromSeconds(2);
 });
 builder.Services.AddJwt(jwt);
+builder.Services.AddRequestLogging("exercise");
 builder.Services.AddProblemDetails();
 builder.Services.AddOpenApi(options => options.AddDocumentTransformer((document, _, _) =>
 {
@@ -26,6 +27,7 @@ var app = builder.Build();
 
 await Database.MigrateAsync(app.Services.GetRequiredService<Npgsql.NpgsqlDataSource>(), lockId: 41005);
 
+app.UseRequestLogging();
 app.UseExceptionHandler();
 app.UseStatusCodePages();
 app.UseAuthentication();

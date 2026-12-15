@@ -1,7 +1,8 @@
 name: fittrack
 
-# Six microservices, each with its own PostgreSQL database, behind a YARP gateway.
-# Only the frontend, the gateway and the RabbitMQ management page are published
+# Six microservices, each with its own PostgreSQL database, behind a YARP gateway,
+# and the Logs service, which stores their logs from RabbitMQ.
+# Only the frontend, the gateway, Logs and the RabbitMQ management page are published
 # on the host. Databases, AMQP and service ports stay inside the Compose network.
 #
 #   docker compose --env-file .env.example up --build -d
@@ -75,6 +76,14 @@ services:
       POSTGRES_USER: ${GOALS_DB_USER:-goals_service}
       POSTGRES_PASSWORD: ${GOALS_DB_PASSWORD:?set GOALS_DB_PASSWORD in .env}
     volumes: [goals-data:/var/lib/postgresql/data]
+
+  logs-db:
+    <<: *database
+    environment:
+      POSTGRES_DB: logs_db
+      POSTGRES_USER: ${LOGS_DB_USER:-logs_service}
+      POSTGRES_PASSWORD: ${LOGS_DB_PASSWORD:?set LOGS_DB_PASSWORD in .env}
+    volumes: [logs-data:/var/lib/postgresql/data]
 
   # --- Message broker ----------------------------------------------------
   # The services do not wait for it: they have to work without RabbitMQ too.
@@ -178,6 +187,18 @@ services:
       GOALS_TO_PROGRESS_TOKEN: ${GOALS_TO_PROGRESS_TOKEN:?}
       GOALS_TO_WORKOUT_TOKEN: ${GOALS_TO_WORKOUT_TOKEN:?}
 
+  # POST /logs moves the logs from RabbitMQ to logs_db. Not behind the gateway.
+  logs:
+    build: ./services/logs
+    restart: unless-stopped
+    depends_on:
+      logs-db: { condition: service_healthy }
+    environment:
+      <<: [*jwt, *rabbitmq]
+      DATABASE_URL: postgresql://${LOGS_DB_USER:-logs_service}:${LOGS_DB_PASSWORD}@logs-db:5432/logs_db
+    ports:
+      - "127.0.0.1:${LOGS_PORT:-8081}:8080"
+
   # --- Public entry points -----------------------------------------------
   gateway:
     build: ./gateway
@@ -233,4 +254,5 @@ volumes:
   nutrition-data:
   progress-data:
   goals-data:
+  logs-data:
   rabbitmq-data:

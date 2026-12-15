@@ -6,7 +6,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY main.py auth.py schemas.py goal_status.py ./
+COPY main.py auth.py schemas.py goal_status.py request_logging.py ./
 COPY migrations ./migrations
 
 USER 10001

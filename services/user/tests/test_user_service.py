@@ -65,6 +65,15 @@ def call(method, url, body=None, token=None, headers=None):
         return error.code, json.loads(raw) if raw else None
 
 
+def response_correlation_id(url, headers=None):
+    request = urllib.request.Request(url, headers=dict(headers or {}))
+    try:
+        with urllib.request.urlopen(request, timeout=10) as response:
+            return response.headers.get("X-Correlation-Id")
+    except urllib.error.HTTPError as error:
+        return error.headers.get("X-Correlation-Id")
+
+
 class UserServiceTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -81,6 +90,8 @@ class UserServiceTest(unittest.TestCase):
             **os.environ,
             "ASPNETCORE_URLS": cls.base,
             "DATABASE_URL": database,
+            # Nothing listens here: the service has to work without RabbitMQ.
+            "RABBITMQ_URL": f"amqp://test:test@127.0.0.1:{free_port()}/%2F",
             "JWT_SECRET": "test-secret-that-is-at-least-32-bytes-long",
             "JWT_ISSUER": "fittrack-test",
             "JWT_AUDIENCE": "fittrack-test-api",
@@ -216,6 +227,22 @@ class UserServiceTest(unittest.TestCase):
         self.assertEqual(status, 200)
         for path in ("/api/auth/register", "/api/auth/login", "/api/users/me", "/api/users/me/preferences", "/users/{userId}"):
             self.assertIn(path, spec["paths"])
+
+    def test_correlation_id_is_created_when_missing_or_invalid(self):
+        # The requests have no token: the ID must be there for rejected requests too.
+        url = self.base + "/api/users/me"
+        self.assertEqual(response_correlation_id(url, {"X-Correlation-Id": "moj-id-1"}), "moj-id-1")
+        created = response_correlation_id(url)
+        self.assertEqual(str(uuid.UUID(created)), created)
+        for bad in ("a" * 65, "id with spaces", "id;drop"):
+            uuid.UUID(response_correlation_id(url, {"X-Correlation-Id": bad}))
+
+    def test_correlation_id_is_sent_to_nutrition(self):
+        _, token, _ = self.register()
+        status, _ = call("GET", self.base + "/api/users/me/overview", token=token,
+                         headers={"X-Correlation-Id": "sled-user-1"})
+        self.assertEqual(status, 200)
+        self.assertEqual(FakeNutrition.calls[-1][1].get("X-Correlation-Id"), "sled-user-1")
 
 
 if __name__ == "__main__":

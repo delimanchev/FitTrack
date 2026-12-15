@@ -19,7 +19,7 @@ let url;
 before(async () => {
   assert.ok(process.env.PROGRESS_TEST_DATABASE_URL, 'Set PROGRESS_TEST_DATABASE_URL to a test database');
   userStub = createServer((request, response) => {
-    lastUserRequest = [request.url, request.headers['x-service-token']];
+    lastUserRequest = [request.url, request.headers['x-service-token'], request.headers['x-correlation-id']];
     if (request.headers['x-service-token'] !== 'test-progress-token') {
       response.writeHead(403).end();
     } else if (request.url.startsWith('/users/offline-')) {
@@ -41,6 +41,7 @@ before(async () => {
     GOALS_TO_PROGRESS_TOKEN: internalTokens[0],
     EXERCISE_TO_PROGRESS_TOKEN: internalTokens[1],
     WORKOUT_TO_PROGRESS_TOKEN: internalTokens[2],
+    RABBITMQ_URL: 'amqp://guest:guest@127.0.0.1:1/%2F',
   });
   app = await createApp({ logger: false });
   await app.listen(0, '127.0.0.1');
@@ -66,18 +67,24 @@ async function request(path, method = 'GET', headers = {}, body) {
     headers: { ...headers, 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  return { status: response.status, data: response.status === 204 ? null : await response.json() };
+  return {
+    status: response.status,
+    data: response.status === 204 ? null : await response.json(),
+    correlationId: response.headers.get('x-correlation-id'),
+  };
 }
 
 test('weight CRUD, history, and latest use only the signed-in user', async () => {
   const userId = randomUUID();
   const headers = bearer(userId);
+  const traceId = 'progress-user-trace-44';
   const other = bearer(randomUUID());
   assert.equal((await request('/api/progress/latest', 'GET', headers)).status, 404);
 
-  const first = await request('/api/progress', 'POST', headers, weight);
+  const first = await request('/api/progress', 'POST', { ...headers, 'X-Correlation-Id': traceId }, weight);
   assert.equal(first.status, 201);
-  assert.deepEqual(lastUserRequest, [`/users/${userId}`, 'test-progress-token']);
+  assert.equal(first.correlationId, traceId);
+  assert.deepEqual(lastUserRequest, [`/users/${userId}`, 'test-progress-token', traceId]);
   const older = await request('/api/progress', 'POST', headers, { ...weight, measuredAt: '2026-11-27' });
   assert.equal(older.status, 201);
   const page = await request('/api/progress?limit=1&offset=1', 'GET', headers);
@@ -111,6 +118,23 @@ test('body measurements have their own history and CRUD routes', async () => {
   assert.equal(updated.data.circumferenceCm, 81);
   assert.equal((await request(path, 'DELETE', headers)).status, 204);
   assert.deepEqual((await request(base, 'GET', headers)).data, []);
+});
+
+test('correlation ID is echoed or generated when missing', async () => {
+  const headers = bearer(randomUUID());
+  const supplied = await request('/api/progress', 'GET', { ...headers, 'X-Correlation-Id': 'progress-test-8' });
+  assert.equal(supplied.correlationId, 'progress-test-8');
+
+  const generated = await request('/api/progress', 'GET', headers);
+  assert.match(generated.correlationId, /^[0-9a-f-]{36}$/);
+});
+
+test('requests still work while RabbitMQ is unavailable', async () => {
+  const response = await request('/api/progress', 'GET', {
+    ...bearer(randomUUID()), 'X-Correlation-Id': 'broker-down-progress',
+  });
+  assert.equal(response.status, 200);
+  assert.equal(response.correlationId, 'broker-down-progress');
 });
 
 test('invalid requests and a failed User check do not insert measurements', async () => {

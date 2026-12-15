@@ -37,6 +37,7 @@ HS256 s ključem najmanj 32 bajtov. Žeton vsebuje `sub` (ID uporabnika kot niz)
 | `NUTRITION_SERVICE_URL` | Osnovni naslov storitve Nutrition |
 | `USER_TO_NUTRITION_TOKEN` | Poverilnica za klic User → Nutrition |
 | `NUTRITION_TO_USER_TOKEN`, `PROGRESS_TO_USER_TOKEN` | Poverilnici, ki ju User sprejme na interni poti |
+| `RABBITMQ_URL` | Povezava do RabbitMQ za loge. Če ni nastavljena, gredo logi samo v konzolo. |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Neobvezno. Ob zagonu ustvari lokalnega administratorja. |
 
 Iz mape `services/user` z .NET 10 SDK in nastavljenimi spremenljivkami

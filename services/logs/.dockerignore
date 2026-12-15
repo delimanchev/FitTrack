@@ -1,0 +1,8 @@
+bin/
+obj/
+*.http
+Properties/
+Dockerfile
+.dockerignore
+README.md
+tests/
