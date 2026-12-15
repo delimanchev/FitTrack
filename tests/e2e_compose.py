@@ -124,11 +124,14 @@ def check_openapi():
 def check_logs(admin, correlation_id):
     print("RabbitMQ logs and Logs service")
     log_day = datetime.now(timezone.utc).date().isoformat()
-    end = time.monotonic() + 30
+    end = time.monotonic() + 60
     stored = []
     transfer_status = 200
     while time.monotonic() < end:
         transfer_status, _ = call("POST", "/logs", token=admin, base=LOGS)
+        if transfer_status == 503:  # RabbitMQ is still starting after the restart
+            time.sleep(1)
+            continue
         if transfer_status != 200:
             break
         read_status, stored = call("GET", f"/logs/{log_day}/{log_day}", token=admin, base=LOGS)
