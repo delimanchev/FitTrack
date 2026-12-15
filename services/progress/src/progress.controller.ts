@@ -4,7 +4,7 @@ import {
 import {
   ApiBearerAuth, ApiCreatedResponse, ApiHeader, ApiNoContentResponse, ApiOkResponse, ApiResponse, ApiSecurity,
 } from '@nestjs/swagger';
-import { InternalGuard, JwtGuard, UserId } from './auth.js';
+import { CorrelationId, InternalGuard, JwtGuard, UserId } from './auth.js';
 import { BodyInput, BodyMeasurement, PageQuery, Weight, WeightInput } from './progress.dto.js';
 import { Measurement, ProgressService } from './progress.service.js';
 
@@ -41,8 +41,10 @@ export class ProgressController {
   @ApiCreatedResponse({ type: Weight })
   @ApiResponse({ status: 404, description: 'User not found' })
   @ApiResponse({ status: 503, description: 'User Service unavailable' })
-  async createWeight(@UserId() userId: string, @Body() input: WeightInput) {
-    const row = await this.progress.create(userId, 'weight', input.weightKg, input.measuredAt);
+  async createWeight(
+    @UserId() userId: string, @Body() input: WeightInput, @CorrelationId() correlationId: string,
+  ) {
+    const row = await this.progress.create(userId, 'weight', input.weightKg, input.measuredAt, correlationId);
     return weightResult(row);
   }
 
@@ -74,8 +76,12 @@ export class ProgressController {
   @ApiCreatedResponse({ type: BodyMeasurement })
   @ApiResponse({ status: 404, description: 'User not found' })
   @ApiResponse({ status: 503, description: 'User Service unavailable' })
-  async createBodyMeasurement(@UserId() userId: string, @Body() input: BodyInput) {
-    const row = await this.progress.create(userId, 'body', input.circumferenceCm, input.measuredAt, input.area.trim());
+  async createBodyMeasurement(
+    @UserId() userId: string, @Body() input: BodyInput, @CorrelationId() correlationId: string,
+  ) {
+    const row = await this.progress.create(
+      userId, 'body', input.circumferenceCm, input.measuredAt, correlationId, input.area.trim(),
+    );
     return bodyResult(row);
   }
 

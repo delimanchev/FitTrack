@@ -64,7 +64,7 @@ Gateway, frontend, Logs in RabbitMQ management so na gostitelju dostopni prek lo
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Lokalni administrator za urejanje kataloga in pregled logov |
 | `GATEWAY_PORT`, `FRONTEND_PORT`, `LOGS_PORT`, `RABBITMQ_MANAGEMENT_PORT` | Zunanja lokalna vrata gatewaya, frontenda, storitve Logs in RabbitMQ management |
 
-Po zagonu celoten sistem preverimo z `python tests/e2e_compose.py`. Skripta preizkusi matriko REST za vseh šest storitev, primerja uspešne zahteve z OpenAPI ter preveri interne klice, avtentikacijo, izpade in trajno hrambo. Med testom se storitve ustavijo in ponovno zaženejo, zato uporabimo lokalno testno okolje. Za zagon z lastno konfiguracijo nastavimo še `ENV_FILE` na `.env` ter po potrebi `GATEWAY_URL`, `FRONTEND_URL`, `ADMIN_EMAIL` in `ADMIN_PASSWORD` za testni proces.
+Po zagonu celoten sistem preverimo z `python tests/e2e_compose.py`. Skripta preizkusi matriko REST za vseh šest storitev, primerja uspešne zahteve z OpenAPI, preveri interne klice, avtentikacijo, izpade in trajno hrambo ter prenese loge vseh šestih storitev v bazo Logs. Preveri tudi skupni correlation ID med Goals in Workout ter klice `POST`, `GET` in `DELETE /logs`. Med testom se storitve ustavijo in ponovno zaženejo, zato uporabimo lokalno testno okolje. Za zagon z lastno konfiguracijo nastavimo še `ENV_FILE` na `.env` ter po potrebi `GATEWAY_URL`, `FRONTEND_URL`, `LOGS_URL`, `ADMIN_EMAIL` in `ADMIN_PASSWORD` za testni proces.
 
 ### OpenAPI
 

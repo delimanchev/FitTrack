@@ -17,6 +17,8 @@ Storitev NestJS za telesno težo in obsege. Vse meritve so v tabeli `measurement
 
 Javne poti uporabijo `sub` iz JWT. Pred vsakim novim vnosom Progress pokliče `GET /users/{userId}` z glavo `X-Service-Token`. User vrne `200` ali `404`. Če User ni dosegljiv, Progress vrne `503` brez zapisa meritve.
 
+Vsaka zahteva dobi ali ohrani `X-Correlation-Id`; Progress ga vrne v odgovoru in ga pošlje Userju pri preverjanju nove meritve. Zahtevo zapiše v konzolo in pošlje log v RabbitMQ.
+
 Goals, Exercise in Workout kličejo `/progress/latest` s svojo poverilnico `X-Service-Token` in glavo `X-User-Id` za ID uporabnika. Pot vrne `id`, `weightKg` in `measuredAt` ali `404`, če tehtanja še ni.
 
 ## Zagon
@@ -28,6 +30,7 @@ Goals, Exercise in Workout kličejo `/progress/latest` s svojo poverilnico `X-Se
 | `USER_SERVICE_URL` | Osnovni naslov storitve User |
 | `PROGRESS_TO_USER_TOKEN` | Poverilnica za zahteve Progress → User |
 | `GOALS_TO_PROGRESS_TOKEN`, `EXERCISE_TO_PROGRESS_TOKEN`, `WORKOUT_TO_PROGRESS_TOKEN` | Poverilnice za interni dostop do zadnje teže |
+| `RABBITMQ_URL` | AMQP povezava do RabbitMQ za pošiljanje logov; v Compose se nastavi samodejno |
 | `PORT` | Vrata storitve. Privzeto `8000`. |
 
 Iz mape `services/progress` z Node.js 24 in nastavljenimi okoljskimi spremenljivkami

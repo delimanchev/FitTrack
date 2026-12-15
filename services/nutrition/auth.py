@@ -44,7 +44,10 @@ def current_user(
 
 def verify_user(request: Request, user_id: str):
     try:
-        response = request.app.state.user_api.get(f"/users/{quote(user_id, safe='')}")
+        response = request.app.state.user_api.get(
+            f"/users/{quote(user_id, safe='')}",
+            headers={"X-Correlation-Id": request.state.correlation_id},
+        )
     except httpx.RequestError:
         raise HTTPException(503, "User Service is unavailable") from None
 

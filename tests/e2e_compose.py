@@ -8,7 +8,8 @@ Then run from the repository root:
 Covers the public REST matrix of all six services, all eight service-to-service
 calls, blocked internal routes, other users' data, outages of a dependency
 (services are stopped and started with docker compose) and data after a restart.
-Only the Python standard library is used.
+It also transfers the collected logs, checks that all six services were recorded,
+and tests the Logs service API. Only the Python standard library is used.
 """
 import json
 import os
@@ -19,11 +20,12 @@ import time
 import urllib.error
 import urllib.request
 import uuid
-from datetime import date
+from datetime import date, datetime, timezone
 from urllib.parse import urlsplit
 
 GATEWAY = os.environ.get("GATEWAY_URL", "http://localhost:8080")
 FRONTEND = os.environ.get("FRONTEND_URL", "http://localhost:5173")
+LOGS = os.environ.get("LOGS_URL", f"http://localhost:{os.environ.get('LOGS_PORT', '8081')}")
 COMPOSE = ["docker", "compose", "--env-file", os.environ.get("ENV_FILE", ".env.example")]
 ADMIN = (os.environ.get("ADMIN_EMAIL", "admin@fittrack.local"), os.environ.get("ADMIN_PASSWORD", "change-me-admin"))
 
@@ -31,10 +33,12 @@ passed, failed = 0, []
 public_calls = set()
 
 
-def call(method, path, body=None, token=None, base=GATEWAY):
+def call(method, path, body=None, token=None, base=GATEWAY, extra_headers=None, include_headers=False):
     request = urllib.request.Request(base + path, method=method)
     if token:
         request.add_header("Authorization", f"Bearer {token}")
+    for name, value in (extra_headers or {}).items():
+        request.add_header(name, value)
     if body is not None:
         request.data = json.dumps(body).encode()
         request.add_header("Content-Type", "application/json")
@@ -44,15 +48,19 @@ def call(method, path, body=None, token=None, base=GATEWAY):
                 public_calls.add((method, urlsplit(path).path, str(response.status)))
             raw = response.read()
             try:
-                return response.status, json.loads(raw) if raw else None
+                data = json.loads(raw) if raw else None
             except ValueError:
-                return response.status, raw.decode(errors="replace")
+                data = raw.decode(errors="replace")
+            result = (response.status, data)
+            return (*result, response.headers) if include_headers else result
     except urllib.error.HTTPError as error:
         raw = error.read()
         try:
-            return error.code, json.loads(raw) if raw else None
+            data = json.loads(raw) if raw else None
         except ValueError:
-            return error.code, None
+            data = None
+        result = (error.code, data)
+        return (*result, error.headers) if include_headers else result
 
 
 def check(name, condition, detail=""):
@@ -111,6 +119,40 @@ def check_openapi():
               all(len(paths) >= 2 for paths in matched.values()))
     missing = sorted(public_calls - documented)
     check("all successful public calls match a documented path, method and status", not missing, missing)
+
+
+def check_logs(admin, correlation_id):
+    print("RabbitMQ logs and Logs service")
+    log_day = datetime.now(timezone.utc).date().isoformat()
+    end = time.monotonic() + 30
+    stored = []
+    transfer_status = 200
+    while time.monotonic() < end:
+        transfer_status, _ = call("POST", "/logs", token=admin, base=LOGS)
+        if transfer_status != 200:
+            break
+        read_status, stored = call("GET", f"/logs/{log_day}/{log_day}", token=admin, base=LOGS)
+        if read_status != 200:
+            stored = []
+            break
+        applications = {entry.get("application") for entry in stored}
+        if {"user", "exercise", "workout", "nutrition", "progress", "goals"}.issubset(applications):
+            break
+        time.sleep(1)
+
+    check("POST /logs transfers queued messages", transfer_status == 200)
+    check("GET /logs returns logs from all six services",
+          {"user", "exercise", "workout", "nutrition", "progress", "goals"}.issubset(
+              {entry.get("application") for entry in stored}
+          ))
+    correlated = {entry.get("application") for entry in stored if entry.get("correlationId") == correlation_id}
+    check("Goals and Workout logs share the same correlation ID",
+          {"goals", "workout"}.issubset(correlated), correlated)
+
+    delete_status, _ = call("DELETE", "/logs", token=admin, base=LOGS)
+    check("DELETE /logs clears the database", delete_status == 204)
+    read_status, after_delete = call("GET", f"/logs/{log_day}/{log_day}", token=admin, base=LOGS)
+    check("GET /logs is empty after deletion", read_status == 200 and after_delete == [])
 
 
 def wait_until(predicate, seconds=60):
@@ -220,7 +262,13 @@ def main():
     status = expect("Goals -> Progress", call("GET", f"/api/goals/{weight_goal['id']}/status", token=ana), 200)
     check("weight goal percent", status and status.get("percent") == 50, status)
     weekly = expect("POST weekly goal", call("POST", "/api/goals", {"goalType": "weekly_workouts", "target": 4}, ana), 201)
-    status = expect("Goals -> Workout", call("GET", f"/api/goals/{weekly['id']}/status", token=ana), 200)
+    goal_trace = f"e2e-{uuid.uuid4()}"
+    trace_result = call(
+        "GET", f"/api/goals/{weekly['id']}/status", token=ana,
+        extra_headers={"X-Correlation-Id": goal_trace}, include_headers=True,
+    )
+    status = expect("Goals -> Workout", trace_result, 200)
+    check("goal status returns its correlation ID", trace_result[2].get("X-Correlation-Id") == goal_trace)
     check("weekly goal counts completed workout", status and status.get("completed") == 1, status)
     expect("GET goals", call("GET", "/api/goals", token=ana), 200)
     goal_path = f"/api/goals/{weekly['id']}"
@@ -293,6 +341,7 @@ def main():
     expect("deleted user cannot log meals", call("POST", "/api/meals", {"name": "X", "meal_date": today, "items": []}, bor), 404)
     expect("DELETE weight", call("DELETE", f"/api/progress/{weight['id']}", token=ana), 204)
     check_openapi()
+    check_logs(admin, goal_trace)
 
     print(f"\n{passed} passed, {len(failed)} failed")
     if failed:
