@@ -1,8 +1,8 @@
 name: fittrack
 
 # Six microservices, each with its own PostgreSQL database, behind a YARP gateway.
-# Only the frontend and the gateway are published on the host. Databases and
-# service ports stay inside the Compose network.
+# Only the frontend, the gateway and the RabbitMQ management page are published
+# on the host. Databases, AMQP and service ports stay inside the Compose network.
 #
 #   docker compose --env-file .env.example up --build -d
 #
@@ -21,6 +21,10 @@ x-jwt: &jwt
   JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
   JWT_ISSUER: ${JWT_ISSUER:-fittrack}
   JWT_AUDIENCE: ${JWT_AUDIENCE:-fittrack-api}
+
+# Every service sends its logs here. The format is described in docs/naloga-4.md.
+x-rabbitmq: &rabbitmq
+  RABBITMQ_URL: amqp://${RABBITMQ_USER:-fittrack}:${RABBITMQ_PASSWORD:?set RABBITMQ_PASSWORD in .env}@rabbitmq:5672/%2F
 
 services:
   # --- Databases ---------------------------------------------------------
@@ -72,6 +76,27 @@ services:
       POSTGRES_PASSWORD: ${GOALS_DB_PASSWORD:?set GOALS_DB_PASSWORD in .env}
     volumes: [goals-data:/var/lib/postgresql/data]
 
+  # --- Message broker ----------------------------------------------------
+  # The services do not wait for it: they have to work without RabbitMQ too.
+  rabbitmq:
+    image: rabbitmq:4-management-alpine
+    hostname: rabbitmq # the data folder is named after the host
+    restart: unless-stopped
+    configs:
+      - source: rabbitmq-conf
+        target: /etc/rabbitmq/conf.d/20-fittrack.conf
+      - source: rabbitmq-definitions
+        target: /etc/rabbitmq/definitions.json
+    volumes: [rabbitmq-data:/var/lib/rabbitmq]
+    ports:
+      - "127.0.0.1:${RABBITMQ_MANAGEMENT_PORT:-15672}:15672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+      start_period: 30s
+
   # --- Microservices (each runs its own migrations on start) --------------
   user:
     build: ./services/user
@@ -79,7 +104,7 @@ services:
     depends_on:
       user-db: { condition: service_healthy }
     environment:
-      <<: *jwt
+      <<: [*jwt, *rabbitmq]
       DATABASE_URL: postgresql://${USER_DB_USER:-user_service}:${USER_DB_PASSWORD}@user-db:5432/user_db
       NUTRITION_SERVICE_URL: http://nutrition:8000
       USER_TO_NUTRITION_TOKEN: ${USER_TO_NUTRITION_TOKEN:?}
@@ -94,7 +119,7 @@ services:
     depends_on:
       exercise-db: { condition: service_healthy }
     environment:
-      <<: *jwt
+      <<: [*jwt, *rabbitmq]
       DATABASE_URL: postgresql://${EXERCISE_DB_USER:-exercise_service}:${EXERCISE_DB_PASSWORD}@exercise-db:5432/exercise_db
       PROGRESS_SERVICE_URL: http://progress:8000
       EXERCISE_TO_PROGRESS_TOKEN: ${EXERCISE_TO_PROGRESS_TOKEN:?}
@@ -106,7 +131,7 @@ services:
     depends_on:
       workout-db: { condition: service_healthy }
     environment:
-      <<: *jwt
+      <<: [*jwt, *rabbitmq]
       DATABASE_URL: postgresql://${WORKOUT_DB_USER:-workout_service}:${WORKOUT_DB_PASSWORD}@workout-db:5432/workout_db
       EXERCISE_SERVICE_URL: http://exercise:8080
       PROGRESS_SERVICE_URL: http://progress:8000
@@ -120,7 +145,7 @@ services:
     depends_on:
       nutrition-db: { condition: service_healthy }
     environment:
-      <<: *jwt
+      <<: [*jwt, *rabbitmq]
       DATABASE_URL: postgresql://${NUTRITION_DB_USER:-nutrition_service}:${NUTRITION_DB_PASSWORD}@nutrition-db:5432/nutrition_db
       USER_SERVICE_URL: http://user:8080
       NUTRITION_TO_USER_TOKEN: ${NUTRITION_TO_USER_TOKEN:?}
@@ -132,7 +157,7 @@ services:
     depends_on:
       progress-db: { condition: service_healthy }
     environment:
-      <<: *jwt
+      <<: [*jwt, *rabbitmq]
       DATABASE_URL: postgresql://${PROGRESS_DB_USER:-progress_service}:${PROGRESS_DB_PASSWORD}@progress-db:5432/progress_db
       USER_SERVICE_URL: http://user:8080
       PROGRESS_TO_USER_TOKEN: ${PROGRESS_TO_USER_TOKEN:?}
@@ -146,7 +171,7 @@ services:
     depends_on:
       goals-db: { condition: service_healthy }
     environment:
-      <<: *jwt
+      <<: [*jwt, *rabbitmq]
       DATABASE_URL: postgresql://${GOALS_DB_USER:-goals_service}:${GOALS_DB_PASSWORD}@goals-db:5432/goals_db
       PROGRESS_SERVICE_URL: http://progress:8000
       WORKOUT_SERVICE_URL: http://workout:8080
@@ -168,6 +193,39 @@ services:
     ports:
       - "127.0.0.1:${FRONTEND_PORT:-5173}:80"
 
+configs:
+  rabbitmq-conf:
+    content: |
+      load_definitions = /etc/rabbitmq/definitions.json
+  # User, exchange, queue and binding. RabbitMQ loads them on every start, so logs
+  # are kept even before the service that reads them exists.
+  rabbitmq-definitions:
+    content: |
+      {
+        "users": [{
+          "name": "${RABBITMQ_USER:-fittrack}",
+          "password": "${RABBITMQ_PASSWORD:?set RABBITMQ_PASSWORD in .env}",
+          "tags": ["administrator"]
+        }],
+        "vhosts": [{ "name": "/" }],
+        "permissions": [{
+          "user": "${RABBITMQ_USER:-fittrack}", "vhost": "/",
+          "configure": ".*", "write": ".*", "read": ".*"
+        }],
+        "exchanges": [{
+          "name": "fittrack.logs", "vhost": "/", "type": "direct",
+          "durable": true, "auto_delete": false, "internal": false, "arguments": {}
+        }],
+        "queues": [{
+          "name": "fittrack.logging", "vhost": "/",
+          "durable": true, "auto_delete": false, "arguments": {}
+        }],
+        "bindings": [{
+          "source": "fittrack.logs", "vhost": "/", "destination": "fittrack.logging",
+          "destination_type": "queue", "routing_key": "log", "arguments": {}
+        }]
+      }
+
 volumes:
   user-data:
   exercise-data:
@@ -175,3 +233,4 @@ volumes:
   nutrition-data:
   progress-data:
   goals-data:
+  rabbitmq-data:
